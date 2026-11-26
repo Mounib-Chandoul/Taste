@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -45,7 +46,14 @@ class CollectionDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final audio = ref.watch(audioPlayerServiceProvider);
-    final allTracks = ref.watch(tracksProvider).asData?.value ?? const <Track>[];
+    final allTracks =
+        ref.watch(tracksProvider).asData?.value ?? const <Track>[];
+    final autoPlaylists = ref.watch(autoDownloadPlaylistsProvider);
+    final autoService = ref.watch(autoDownloadServiceProvider);
+    final playlistId =
+        args.kind == CollectionKind.playlist ? args.playlist!.id : null;
+    final autoEnabled =
+        playlistId != null && autoPlaylists.contains(playlistId);
 
     late final String title;
     late final String subtitle;
@@ -56,10 +64,14 @@ class CollectionDetailScreen extends ConsumerWidget {
     if (args.kind == CollectionKind.playlist) {
       final p = args.playlist!;
       title = p.title;
-      subtitle = '${p.owner} · ${p.trackIds.length} tracks';
+      subtitle = '${p.owner} · ${p.trackIds.length} tracks'
+          '${autoEnabled ? ' · offline on Wi-Fi' : ''}';
       artUrl = p.coverUrl;
       final byId = {for (final t in allTracks) t.id: t};
-      tracks = [for (final id in p.trackIds) if (byId[id] != null) byId[id]!];
+      tracks = [
+        for (final id in p.trackIds)
+          if (byId[id] != null) byId[id]!
+      ];
       prompt = 'cat ./playlists/${p.id}.m3u';
     } else {
       title = args.albumTitle!;
@@ -92,6 +104,35 @@ class CollectionDetailScreen extends ConsumerWidget {
                   iconSize: 18,
                 ),
               ),
+              actions: playlistId == null || autoService == null
+                  ? const <Widget>[]
+                  : [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: PixelButton.icon(
+                          icon: autoEnabled
+                              ? PhosphorIconsFill.downloadSimple
+                              : PhosphorIconsRegular.downloadSimple,
+                          onTap: () => unawaited(
+                            ref
+                                .read(autoDownloadPlaylistsProvider.notifier)
+                                .setEnabled(playlistId, !autoEnabled),
+                          ),
+                          size: 36,
+                          iconSize: 18,
+                          color:
+                              autoEnabled ? colors.cardElevated : colors.card,
+                          borderColor:
+                              autoEnabled ? colors.accent : colors.border,
+                          iconColor: autoEnabled
+                              ? colors.accent
+                              : colors.textSecondary,
+                          tooltip: autoEnabled
+                              ? 'Turn off auto-download'
+                              : 'Auto-download on Wi-Fi',
+                        ),
+                      ),
+                    ],
               flexibleSpace: FlexibleSpaceBar(
                 collapseMode: CollapseMode.parallax,
                 background: _HeaderBackground(
@@ -116,7 +157,8 @@ class CollectionDetailScreen extends ConsumerWidget {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
-                  child: Text('No tracks found.', style: AppTypography.caption()),
+                  child:
+                      Text('No tracks found.', style: AppTypography.caption()),
                 ),
               )
             else
@@ -131,7 +173,8 @@ class CollectionDetailScreen extends ConsumerWidget {
                         child: _TrackRow(
                           index: i + 1,
                           track: t,
-                          onTap: () => audio.playTrack(t, queue: tracks, index: i),
+                          onTap: () =>
+                              audio.playTrack(t, queue: tracks, index: i),
                         ),
                       );
                     },
@@ -245,8 +288,9 @@ class _HeaderBackground extends StatelessWidget {
                             title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.title(color: colors.textPrimary)
-                                .copyWith(fontSize: 16),
+                            style:
+                                AppTypography.title(color: colors.textPrimary)
+                                    .copyWith(fontSize: 16),
                           ),
                           const SizedBox(height: 6),
                           Text(subtitle, style: AppTypography.caption()),
@@ -291,7 +335,8 @@ class _HeaderBackground extends StatelessWidget {
 }
 
 class _TrackRow extends StatelessWidget {
-  const _TrackRow({required this.index, required this.track, required this.onTap});
+  const _TrackRow(
+      {required this.index, required this.track, required this.onTap});
   final int index;
   final Track track;
   final VoidCallback onTap;
@@ -324,7 +369,8 @@ class _TrackRow extends StatelessWidget {
             child: CachedNetworkImage(
               imageUrl: track.albumArtUrl,
               fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => Container(color: colors.cardElevated),
+              errorWidget: (_, __, ___) =>
+                  Container(color: colors.cardElevated),
             ),
           ),
           const SizedBox(width: 10),

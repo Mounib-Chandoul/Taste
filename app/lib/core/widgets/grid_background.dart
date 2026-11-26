@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 
-/// Soft lavender canvas with a hand-drawn, slightly wobbly grid overlay.
+/// Dark canvas with a hand-drawn, slightly wobbly grid overlay.
 ///
 /// The subtle jitter on each line segment gives the sketched "rice desktop"
 /// feel. Wrapped in a [RepaintBoundary] when used as a large backdrop to

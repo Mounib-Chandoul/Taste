@@ -37,7 +37,10 @@ netsh advfirewall firewall add rule name="Music Lab" dir=in action=allow protoco
 
 Then use `http://<pc-ip>:4533` as the Server in the app. To listen away from
 home, enable your phone's hotspot, connect the PC to it, use the PC's hotspot
-IP, and download tracks for offline in the app.
+IP, and download tracks for offline in the app. For a cleaner "any network"
+setup, install Tailscale on both devices and use the PC's `100.x.y.z` address
+in the app; no public port forwarding is needed. See the root README for the
+public-HTTPS option too.
 
 ## API contract
 

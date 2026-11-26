@@ -25,7 +25,8 @@ const _navItems = <_NavItem>[
   _NavItem(PhosphorIconsRegular.house, PhosphorIconsFill.house, 'Home'),
   _NavItem(PhosphorIconsRegular.magnifyingGlass,
       PhosphorIconsFill.magnifyingGlass, 'Search'),
-  _NavItem(PhosphorIconsRegular.playlist, PhosphorIconsFill.playlist, 'Library'),
+  _NavItem(
+      PhosphorIconsRegular.playlist, PhosphorIconsFill.playlist, 'Library'),
   _NavItem(PhosphorIconsRegular.gearSix, PhosphorIconsFill.gearSix, 'Settings'),
 ];
 
@@ -39,32 +40,46 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   late final PageController _pageController;
   Timer? _syncTimer;
+  Timer? _autoStartTimer;
 
   @override
   void initState() {
     super.initState();
     final initial = ref.read(shellTabProvider);
     _pageController = PageController(initialPage: initial);
+    // Keeps the restored sleep deadline alive and counting for this session.
+    ref.listen(sleepTimerControllerProvider, (_, __) {});
+
     // Cheap ETag revalidation keeps newly added songs visible without a
     // manual rescan/restart. A 304 costs one small request and no JSON parse.
+    _autoStartTimer = Timer(const Duration(seconds: 2), () {
+      unawaited(_syncAndAutoDownload());
+    });
     _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      unawaited(syncLibrary(ref));
+      unawaited(_syncAndAutoDownload());
     });
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _autoStartTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _syncAndAutoDownload() async {
+    await syncLibrary(ref);
+    final service = ref.read(autoDownloadServiceProvider);
+    if (service != null) await service.run();
   }
 
   void _goTo(int index) {
     ref.read(shellTabProvider.notifier).state = index;
     _pageController.animateToPage(
       index,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutBack,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.ease,
     );
   }
 
@@ -81,7 +96,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final index = ref.watch(shellTabProvider);
     final colors = context.colors;
     final width = MediaQuery.sizeOf(context).width;
-    final useRail = width >= 700;
+    final useRail = width >= Breakpoints.rail;
 
     final pages = <Widget>[
       const HomeScreen(),
@@ -151,46 +166,53 @@ class _LeftRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final compact = isShortLandscape(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(6, 6, 4, 6)
+          : const EdgeInsets.fromLTRB(10, 10, 6, 10),
       child: PixelCard(
         radius: 16,
         borderWidth: 2.5,
         shadowOffset: const Offset(5, 5),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        padding: compact
+            ? const EdgeInsets.symmetric(vertical: 6, horizontal: 6)
+            : const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         color: colors.card,
         child: SizedBox(
-          width: 64,
+          width: compact ? 48 : 64,
           child: Column(
             children: [
               Container(
-                width: 10,
-                height: 10,
+                width: compact ? 8 : 10,
+                height: compact ? 8 : 10,
                 decoration: BoxDecoration(
                   color: colors.green,
                   shape: BoxShape.circle,
                   border: Border.all(color: colors.border, width: 2),
                 ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: compact ? 8 : 16),
               for (var i = 0; i < _navItems.length; i++) ...[
                 _RailButton(
                   item: _navItems[i],
                   selected: i == index,
                   dotColor: colors.accentCycle[i % colors.accentCycle.length],
                   onTap: () => onSelect(i),
+                  compact: compact,
                 ),
-                const SizedBox(height: 10),
+                SizedBox(height: compact ? 4 : 10),
               ],
               const Spacer(),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: colors.cyan,
-                  shape: BoxShape.circle,
+              if (!compact)
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: colors.cyan,
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -205,11 +227,13 @@ class _RailButton extends StatelessWidget {
     required this.selected,
     required this.dotColor,
     required this.onTap,
+    this.compact = false,
   });
   final _NavItem item;
   final bool selected;
   final Color dotColor;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -220,19 +244,19 @@ class _RailButton extends StatelessWidget {
         PixelButton.icon(
           icon: selected ? item.activeIcon : item.icon,
           onTap: onTap,
-          size: 44,
-          iconSize: 22,
+          size: compact ? 38 : 44,
+          iconSize: compact ? 19 : 22,
           iconColor: selected ? colors.accent : colors.textSecondary,
           selected: selected,
           color: selected ? colors.cardElevated : colors.card,
           borderColor: selected ? colors.accent : colors.border,
           tooltip: item.label,
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: compact ? 2 : 4),
         AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          width: 6,
-          height: 6,
+          width: compact ? 5 : 6,
+          height: compact ? 5 : 6,
           decoration: BoxDecoration(
             color: selected ? dotColor : Colors.transparent,
             shape: BoxShape.circle,

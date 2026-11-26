@@ -1,0 +1,36 @@
+// Local patched copy of on_audio_query_android 1.1.0.
+// The published version has no `namespace`, which AGP 8 (Flutter 3.50) rejects.
+// Everything else is unchanged; see dependency_overrides in pubspec.yaml.
+group 'com.lucasjosino.on_audio_query'
+version '1.0-SNAPSHOT'
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace 'com.lucasjosino.on_audio_query'
+    // Modern AndroidX deps pulled in by the app require compileSdk >= 34.
+    compileSdk 36
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+    defaultConfig {
+        minSdkVersion 16
+    }
+    // Flutter's Kotlin plugin defaults to JVM 21 while AGP's Java compile
+    // defaults to 11 - align both with the app's Java 17 configuration.
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4'
+    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.3.1"
+}

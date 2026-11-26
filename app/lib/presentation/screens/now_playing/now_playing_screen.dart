@@ -6,8 +6,10 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/core.dart';
 import '../../../data/models/models.dart';
 import '../../../domain/audio/audio_player_service.dart';
+import '../../../domain/audio/equalizer_service.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/equalizer_bars.dart';
+import '../../widgets/equalizer_sheet.dart';
 
 /// Updates the small clock in the top bar. Broadcast so repeated rebuilds can
 /// resubscribe safely.
@@ -172,7 +174,8 @@ class _WideLayout extends StatelessWidget {
                 const SizedBox(width: 16),
                 Expanded(
                   flex: 4,
-                  child: _QueuePanel(snap: snap, audio: audio, fillHeight: true),
+                  child:
+                      _QueuePanel(snap: snap, audio: audio, fillHeight: true),
                 ),
               ],
             ),
@@ -195,8 +198,9 @@ class _TopBar extends ConsumerWidget {
     final session = ref.watch(backendSessionProvider);
     final downloaded = ref.watch(downloadsProvider).asData?.value ?? const [];
     final realId = session?.repository.realIdForPixelTrack(track.id);
-    final isDownloaded = realId != null &&
-        downloaded.any((item) => item.trackId == realId);
+    final isDownloaded =
+        realId != null && downloaded.any((item) => item.trackId == realId);
+    final eq = ref.watch(audioPlayerServiceProvider);
 
     Future<void> download() async {
       final service = ref.read(downloadServiceProvider);
@@ -268,8 +272,21 @@ class _TopBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 8),
-          EqualizerBars(active: snap.playing, width: 24, height: 18, barCount: 4),
+          EqualizerBars(
+              active: snap.playing, width: 24, height: 18, barCount: 4),
           const SizedBox(width: 10),
+          PixelButton.icon(
+            icon: PhosphorIconsBold.equalizer,
+            onTap: eq is EqualizerService
+                ? () => showEqualizerSheet(context, eq as EqualizerService)
+                : null,
+            size: 40,
+            iconSize: 20,
+            iconColor: colors.accent,
+            borderColor: colors.accent,
+            tooltip: 'Equalizer',
+          ),
+          const SizedBox(width: 8),
           PixelButton.icon(
             icon: isDownloaded
                 ? PhosphorIconsFill.checkCircle
@@ -446,7 +463,8 @@ class _SpectrumMonitor extends StatelessWidget {
             ),
             Positioned.fill(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 child: Align(
                   alignment: Alignment.bottomCenter,
                   child: EqualizerBars(
@@ -488,7 +506,8 @@ class _MonitorGridPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
     final x = size.width * head;
-    canvas.drawLine(Offset(x, 0), Offset(x, size.height), Paint()..color = headColor);
+    canvas.drawLine(
+        Offset(x, 0), Offset(x, size.height), Paint()..color = headColor);
   }
 
   @override
@@ -631,65 +650,72 @@ class _Controls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        PixelButton.icon(
-          icon: PhosphorIconsBold.shuffle,
-          onTap: () => audio.toggleShuffle(),
-          size: 42,
-          iconSize: 18,
-          selected: snap.shuffle,
-          iconColor: snap.shuffle ? colors.accent : colors.textSecondary,
-          borderColor: snap.shuffle ? colors.accent : colors.border,
-          tooltip: 'Shuffle',
-        ),
-        const SizedBox(width: 10),
-        PixelButton.icon(
-          icon: PhosphorIconsBold.skipBack,
-          onTap: () => audio.previous(),
-          size: 48,
-          iconSize: 22,
-          tooltip: 'Previous',
-        ),
-        const SizedBox(width: 12),
-        PixelButton.icon(
-          icon: snap.playing ? PhosphorIconsFill.pause : PhosphorIconsFill.play,
-          onTap: () => audio.togglePlayPause(),
-          size: 64,
-          iconSize: 28,
-          color: colors.cardElevated,
-          borderColor: colors.accent,
-          iconColor: colors.accent,
-          shadowOffset: const Offset(5, 5),
-          tooltip: snap.playing ? 'Pause' : 'Play',
-        ),
-        const SizedBox(width: 12),
-        PixelButton.icon(
-          icon: PhosphorIconsBold.skipForward,
-          onTap: () => audio.next(),
-          size: 48,
-          iconSize: 22,
-          tooltip: 'Next',
-        ),
-        const SizedBox(width: 10),
-        PixelButton.icon(
-          icon: snap.repeatMode == RepeatMode.one
-              ? PhosphorIconsBold.repeatOnce
-              : PhosphorIconsBold.repeat,
-          onTap: () => audio.cycleRepeat(),
-          size: 42,
-          iconSize: 18,
-          selected: snap.repeatMode != RepeatMode.off,
-          iconColor: snap.repeatMode != RepeatMode.off
-              ? colors.accent
-              : colors.textSecondary,
-          borderColor: snap.repeatMode != RepeatMode.off
-              ? colors.accent
-              : colors.border,
-          tooltip: 'Repeat',
-        ),
-      ],
+    // Keep the five controls on one line on every screen: lay them out at
+    // their design size, then scale down to fit narrow phones.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          PixelButton.icon(
+            icon: PhosphorIconsBold.shuffle,
+            onTap: () => audio.toggleShuffle(),
+            size: 42,
+            iconSize: 18,
+            selected: snap.shuffle,
+            iconColor: snap.shuffle ? colors.accent : colors.textSecondary,
+            borderColor: snap.shuffle ? colors.accent : colors.border,
+            tooltip: 'Shuffle',
+          ),
+          const SizedBox(width: 10),
+          PixelButton.icon(
+            icon: PhosphorIconsBold.skipBack,
+            onTap: () => audio.previous(),
+            size: 48,
+            iconSize: 22,
+            tooltip: 'Previous',
+          ),
+          const SizedBox(width: 12),
+          PixelButton.icon(
+            icon:
+                snap.playing ? PhosphorIconsFill.pause : PhosphorIconsFill.play,
+            onTap: () => audio.togglePlayPause(),
+            size: 64,
+            iconSize: 28,
+            color: colors.cardElevated,
+            borderColor: colors.accent,
+            iconColor: colors.accent,
+            shadowOffset: const Offset(5, 5),
+            tooltip: snap.playing ? 'Pause' : 'Play',
+          ),
+          const SizedBox(width: 12),
+          PixelButton.icon(
+            icon: PhosphorIconsBold.skipForward,
+            onTap: () => audio.next(),
+            size: 48,
+            iconSize: 22,
+            tooltip: 'Next',
+          ),
+          const SizedBox(width: 10),
+          PixelButton.icon(
+            icon: snap.repeatMode == RepeatMode.one
+                ? PhosphorIconsBold.repeatOnce
+                : PhosphorIconsBold.repeat,
+            onTap: () => audio.cycleRepeat(),
+            size: 42,
+            iconSize: 18,
+            selected: snap.repeatMode != RepeatMode.off,
+            iconColor: snap.repeatMode != RepeatMode.off
+                ? colors.accent
+                : colors.textSecondary,
+            borderColor: snap.repeatMode != RepeatMode.off
+                ? colors.accent
+                : colors.border,
+            tooltip: 'Repeat',
+          ),
+        ],
+      ),
     );
   }
 }
@@ -723,15 +749,16 @@ class _QueuePanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(PhosphorIconsBold.listBullets, size: 15, color: colors.purple),
+              Icon(PhosphorIconsBold.listBullets,
+                  size: 15, color: colors.purple),
               const SizedBox(width: 8),
               Text('QUEUE', style: AppTypography.title(color: colors.purple)),
               const SizedBox(width: 8),
-              Text('${queue.length} TRACKS',
-                  style: AppTypography.caption()),
+              Text('${queue.length} TRACKS', style: AppTypography.caption()),
               const Spacer(),
               if (snap.shuffle)
-                Text('SHUFFLE', style: AppTypography.label(color: colors.accent)),
+                Text('SHUFFLE',
+                    style: AppTypography.label(color: colors.accent)),
             ],
           ),
           const SizedBox(height: 10),
@@ -806,8 +833,7 @@ class _QueueList extends StatelessWidget {
                             height: 15,
                             barCount: 3,
                           )
-                        : Text('${i + 1}',
-                            style: AppTypography.caption()),
+                        : Text('${i + 1}', style: AppTypography.caption()),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

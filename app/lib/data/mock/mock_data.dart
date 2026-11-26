@@ -14,11 +14,27 @@ class MockData {
   static const quoteOfDay =
       '"Sound is the color of the night; press play and let the grid hum."';
 
-  static const quickLinks = <({String label, String icon, int colorIndex})>[
-    (label: 'GitHub', icon: 'github', colorIndex: 0),
-    (label: 'Discord', icon: 'discord', colorIndex: 1),
-    (label: 'YouTube', icon: 'youtube', colorIndex: 5),
-    (label: 'Last.fm', icon: 'lastfm', colorIndex: 4),
+  static const quickLinks = <({
+    String label,
+    String icon,
+    int colorIndex,
+    String value,
+    bool copyOnly,
+  })>[
+    (
+      label: 'GitHub',
+      icon: 'github',
+      colorIndex: 0,
+      value: 'https://github.com/Mounib-Chandoul',
+      copyOnly: false,
+    ),
+    (
+      label: 'Discord',
+      icon: 'discord',
+      colorIndex: 1,
+      value: '_osu_',
+      copyOnly: true,
+    ),
   ];
 
   static const artists = <Artist>[
@@ -374,5 +390,6 @@ class MockData {
         trackById('t4'),
       ];
 
-  static List<Playlist> madeForYou() => [playlists[5], playlists[1], playlists[3]];
+  static List<Playlist> madeForYou() =>
+      [playlists[5], playlists[1], playlists[3]];
 }

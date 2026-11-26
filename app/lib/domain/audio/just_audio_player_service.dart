@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:just_audio_background/just_audio_background.dart'
     show MediaItem;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/track.dart';
 import 'audio_player_service.dart';
+import 'equalizer_service.dart';
+import 'playback_settings_service.dart';
 import 'playback_source.dart';
 
 /// Real playback backed by `just_audio`.
@@ -14,8 +19,199 @@ import 'playback_source.dart';
 /// between tracks, Android background playback and gapless-style next/previous
 /// all work with one player. Every source carries a `MediaItem` tag because
 /// `just_audio_background` requires it.
-class JustAudioPlayerService implements AudioPlayerService {
-  JustAudioPlayerService({this.sourceResolver, this.uriResolver});
+class JustAudioPlayerService
+    implements AudioPlayerService, EqualizerService, PlaybackSettingsService {
+  JustAudioPlayerService({this.sourceResolver, this.uriResolver}) {
+    final bundle = _createPlayer();
+    _player = bundle.player;
+    equalizer = bundle.equalizer;
+    loudnessEnhancer = bundle.loudnessEnhancer;
+    _restoreVolume();
+    _restoreSpeed();
+    _restoreEqualizer();
+  }
+
+  static const _volumeKey = 'musiclab.volume';
+  static const _eqKey = 'musiclab.equalizer';
+  static const _eqEnabledKey = 'musiclab.equalizer.enabled';
+  static const _speedKey = 'musiclab.speed';
+
+  /// The native effects must be attached at construction time; they cannot be
+  /// inserted into the audio graph later.
+  static _PlayerBundle _createPlayer() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final eq = ja.AndroidEqualizer();
+      final boost = ja.AndroidLoudnessEnhancer();
+      return _PlayerBundle(
+        ja.AudioPlayer(
+          audioPipeline: ja.AudioPipeline(
+            androidAudioEffects: [eq, boost],
+          ),
+        ),
+        eq,
+        boost,
+      );
+    }
+    return _PlayerBundle(ja.AudioPlayer(), null, null);
+  }
+
+  /// Native 5-band EQ attached to the player on Android.
+  ja.AndroidEqualizer? equalizer;
+
+  @override
+  ja.AndroidLoudnessEnhancer? loudnessEnhancer;
+
+  @override
+  bool get equalizerAvailable => equalizer != null;
+
+  bool _eqEnabled = true;
+  double _speed = 1.0;
+
+  @override
+  bool get equalizerEnabled => equalizerAvailable && _eqEnabled;
+
+  @override
+  double get playbackSpeed => _speed;
+
+  /// Native effects can throw before any audio source is loaded; a failed
+  /// toggle must never take down the settings screen.
+  Future<void> _applyEqEnabled() async {
+    try {
+      await equalizer?.setEnabled(_eqEnabled);
+      await loudnessEnhancer?.setEnabled(_eqEnabled);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    _eqEnabled = enabled;
+    await _applyEqEnabled();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_eqEnabledKey, enabled);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    final next = speed.clamp(0.5, 2.0).toDouble();
+    _speed = next;
+    try {
+      await _player.setSpeed(next);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_speedKey, next);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSpeed() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_speedKey);
+      if (saved == null) return;
+      final speed = saved.clamp(0.5, 2.0).toDouble();
+      _speed = speed;
+      await _player.setSpeed(speed);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreEqEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_eqEnabledKey);
+      if (saved != null) _eqEnabled = saved;
+    } catch (_) {}
+  }
+
+  Future<void> _restoreVolume() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_volumeKey);
+      if (saved == null) return;
+      final volume = saved.clamp(0.0, 1.0);
+      await _player.setVolume(volume);
+      _emit(_state.copyWith(volume: volume));
+    } catch (_) {
+      // Preferences are a convenience; playback still works without them.
+    }
+  }
+
+  // ------------------------------------------------------------- equalizer
+
+  @override
+  Future<ja.AndroidEqualizerParameters?> equalizerParameters() async {
+    final eq = equalizer;
+    if (eq == null) return null;
+    try {
+      return await eq.parameters.timeout(const Duration(seconds: 4));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<EqualizerSettings?> loadEqualizer() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_eqKey);
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return EqualizerSettings(
+        gains: (decoded['gains'] as List?)
+                ?.cast<num>()
+                .map((g) => g.toDouble())
+                .toList() ??
+            const <double>[],
+        boostDb: (decoded['boost'] as num?)?.toDouble() ?? 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> saveEqualizer({
+    required List<double> gains,
+    required double boostDb,
+  }) async {
+    // Effects are opt-in from Settings. Saving a curve never silently
+    // re-enables them when the user switched the EQ off.
+    await _applyEqEnabled();
+    try {
+      await loudnessEnhancer?.setTargetGain(boostDb.clamp(-10, 10));
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          _eqKey,
+          jsonEncode({
+            'gains': gains,
+            'boost': boostDb,
+          }));
+    } catch (_) {}
+  }
+
+  Future<void> _restoreEqualizer() async {
+    if (!equalizerAvailable) return;
+    await _restoreEqEnabled();
+    final saved = await loadEqualizer();
+    final params = await equalizerParameters();
+    if (params == null) return;
+
+    try {
+      if (saved != null) {
+        for (var i = 0;
+            i < saved.gains.length && i < params.bands.length;
+            i++) {
+          final gain = saved.gains[i];
+          if (gain >= params.minDecibels && gain <= params.maxDecibels) {
+            await params.bands[i].setGain(gain);
+          }
+        }
+        await loudnessEnhancer?.setTargetGain(saved.boostDb.clamp(-10, 10));
+      }
+      await _applyEqEnabled();
+    } catch (_) {}
+  }
 
   /// Preferred resolver: supplies the authenticated URL, cover art and tags.
   final FutureOr<PlaybackSource?> Function(Track track)? sourceResolver;
@@ -23,7 +219,7 @@ class JustAudioPlayerService implements AudioPlayerService {
   /// Legacy string-only resolver, kept as a fallback for simple callers.
   final FutureOr<String?> Function(Track track)? uriResolver;
 
-  final ja.AudioPlayer _player = ja.AudioPlayer();
+  late final ja.AudioPlayer _player;
   final _controller = StreamController<AudioPlayerSnapshot>.broadcast();
   AudioPlayerSnapshot _state = const AudioPlayerSnapshot();
 
@@ -172,6 +368,8 @@ class JustAudioPlayerService implements AudioPlayerService {
     }
     await _player.setLoopMode(_loopModeFor(_state.repeatMode));
     await _player.setShuffleModeEnabled(_state.shuffle);
+    // just_audio resets speed when the source is replaced.
+    if (_speed != 1.0) await _player.setSpeed(_speed);
 
     final current = resolved[safeIndex];
     _emit(_state.copyWith(
@@ -286,6 +484,10 @@ class JustAudioPlayerService implements AudioPlayerService {
     final v = volume.clamp(0.0, 1.0);
     await _player.setVolume(v);
     _emit(_state.copyWith(volume: v));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_volumeKey, v);
+    } catch (_) {}
   }
 
   @override
@@ -297,4 +499,12 @@ class JustAudioPlayerService implements AudioPlayerService {
     await _player.dispose();
     await _controller.close();
   }
+}
+
+class _PlayerBundle {
+  const _PlayerBundle(this.player, this.equalizer, this.loudnessEnhancer);
+
+  final ja.AudioPlayer player;
+  final ja.AndroidEqualizer? equalizer;
+  final ja.AndroidLoudnessEnhancer? loudnessEnhancer;
 }

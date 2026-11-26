@@ -18,7 +18,19 @@ no cloud account, no transcoding, no subscription.
   search, genres, random tracks, playlists, shuffle/repeat, and a queue-first
   Now Playing screen with a live spectrum monitor and time widgets.
 - **Offline downloads on Android** — full files cached locally and played with
-  zero connection.
+  zero connection. Selected playlists auto-download on Wi-Fi when the app opens;
+  cached tracks are skipped.
+- **Persistent sleep timer** — the deadline survives app and device restarts;
+  an Android alarm pauses playback even if the app is closed.
+- **On-device library** — the Library's **Device** tab reads the phone's own
+  music with MediaStore, so it also works as a normal offline music player with
+  the server switched off.
+- **Native Android equalizer** — the EQ button on Now Playing exposes the
+  device's real audio bands plus bass/treble/vocal presets and a loudness boost;
+  settings survive restarts.
+- **Phone ↔ monitor layouts** — shared breakpoints, capped text scaling and
+  fitted control rows keep the pixel UI aligned on small phones and wide
+  monitors.
 - **No transcoding** — original bytes are streamed; the client decodes them.
 
 ## Layout
@@ -65,6 +77,48 @@ flutter run        # or: flutter build web --release / flutter build apk
 
 Enter `http://<pc-ip>:4533` as the Server, plus the credentials from `.env`.
 Leave the Server field blank to explore the built-in demo data.
+
+### Play outside your Wi-Fi
+
+The app no longer has to be on the same Wi-Fi as the PC, but the PC does have
+to be awake and reachable. Pick the option that fits how you want to share:
+
+**A. Tailscale (private VPN)** — creates a private VPN between your phone and
+PC, so no public port is opened:
+
+1. Install Tailscale on the PC and phone, sign in with the same account.
+2. In the app's Server field use the PC's Tailscale address, e.g.
+   `http://100.x.y.z:4533`.
+3. Tailscale creates its own inbound rules for its adapter, so no manual
+   firewall change is needed. The app authenticates with the normal login.
+
+**B. Cloudflare Tunnel (public HTTPS without port forwarding)** — for a real
+domain name that works on any network:
+
+1. Install `cloudflared` on the PC and run `cloudflared tunnel login`.
+2. Create a tunnel and DNS record, then run it with an ingress rule pointing
+   to `http://localhost:4533`.
+3. Put `https://music.example.com` in the app's Server field.
+4. Protect it with Cloudflare Access or strong credentials; never expose the
+   unauthenticated API directly.
+
+**C. Tailscale Funnel (current setup — no app install for friends)** — exposes
+just this backend publicly over HTTPS with a stable URL. Enable Funnel once in
+the Tailscale admin console, then run:
+
+```powershell
+tailscale funnel --bg --yes 4533
+```
+
+The app's Server field is `https://mounib.taild65d23.ts.net`. A friend only
+needs the APK and that URL plus the normal login — no VPN app. The backend is
+registered as the **Music Lab Server** scheduled task and starts at logon.
+
+Plain `http://<home-ip>:4533` is fine on trusted Wi-Fi, but use HTTPS or a
+private VPN on the open internet. Streaming still needs the PC online, a
+decent upload speed, and no transcoding (the phone must decode the file type).
+A public URL will be scanned by bots; the API still requires a login, so keep
+the `.env` password strong.
 
 ## Configuration
 

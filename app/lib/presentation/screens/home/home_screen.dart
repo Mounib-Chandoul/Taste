@@ -25,28 +25,51 @@ class HomeScreen extends ConsumerWidget {
 
     return LayoutBuilder(builder: (context, constraints) {
       final w = constraints.maxWidth;
-      final isWide = w >= 1024;
-      final isTablet = w >= 600 && w < 1024;
-      final pad = EdgeInsets.fromLTRB(16, 16, 16, w >= 700 ? 8 : 16);
+      final isWide = w >= Breakpoints.tablet;
+      final isTablet = w >= Breakpoints.phone && w < Breakpoints.tablet;
+      final short = isShortLandscape(context);
+      final pad = EdgeInsets.fromLTRB(
+        pagePadding(context),
+        short ? 8 : 16,
+        pagePadding(context),
+        short ? 8 : (isPhone(context) ? 20 : 8),
+      );
+
+      final user = userAsync.asData?.value;
+      final recent = recentAsync.asData?.value ?? const <Track>[];
+      final madeForYou = madeAsync.asData?.value ?? const <Playlist>[];
+
+      // Portrait bento stacks do not fit a landscape phone's height. Two
+      // independent columns keep every card reachable without tall scrolling.
+      if (short) {
+        return Padding(
+          padding: pad,
+          child: _LandscapeBento(
+            user: user,
+            recent: recent,
+            madeForYou: madeForYou,
+          ),
+        );
+      }
 
       Widget content;
       if (isWide) {
         content = _WideBento(
-          user: userAsync.asData?.value,
-          recent: recentAsync.asData?.value ?? const [],
-          madeForYou: madeAsync.asData?.value ?? const [],
+          user: user,
+          recent: recent,
+          madeForYou: madeForYou,
         );
       } else if (isTablet) {
         content = _TabletBento(
-          user: userAsync.asData?.value,
-          recent: recentAsync.asData?.value ?? const [],
-          madeForYou: madeAsync.asData?.value ?? const [],
+          user: user,
+          recent: recent,
+          madeForYou: madeForYou,
         );
       } else {
         content = _PhoneBento(
-          user: userAsync.asData?.value,
-          recent: recentAsync.asData?.value ?? const [],
-          madeForYou: madeAsync.asData?.value ?? const [],
+          user: user,
+          recent: recent,
+          madeForYou: madeForYou,
         );
       }
 
@@ -59,13 +82,15 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _PhoneBento extends StatelessWidget {
-  const _PhoneBento({this.user, required this.recent, required this.madeForYou});
+  const _PhoneBento(
+      {this.user, required this.recent, required this.madeForYou});
   final UserProfile? user;
   final List<Track> recent;
   final List<Playlist> madeForYou;
 
   @override
   Widget build(BuildContext context) {
+    final gap = _homeGap(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: _stagger([
@@ -73,41 +98,122 @@ class _PhoneBento extends StatelessWidget {
           prompt: 'user@aesthetic ~ \$ dashboard',
           subtitle: 'good evening. your grid is humming.',
         ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: _ProfileCard(user: user)),
-            const SizedBox(width: 12),
-            const Expanded(child: _ClockCard()),
-          ],
+        SizedBox(height: gap),
+        _PhonePair(
+          first: _ProfileCard(user: user),
+          second: const _ClockCard(),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
         const _NowPlayingCard(),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: _DailyMinutesCard(user: user)),
-            const SizedBox(width: 12),
-            const Expanded(child: _VolumeCard()),
-          ],
-        ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
+        const _VolumeCard(),
+        SizedBox(height: gap),
         const _QuickLinksCard(),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
         const _QuoteCard(),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
         _RecentlyPlayedCard(tracks: recent),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
         _MadeForYouCard(playlists: madeForYou),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
       ]),
     );
   }
 }
 
+/// Sideways-phone layout: two narrow columns that scroll independently so
+/// the page fits the limited vertical space without clipping controls.
+class _LandscapeBento extends StatelessWidget {
+  const _LandscapeBento({
+    this.user,
+    required this.recent,
+    required this.madeForYou,
+  });
+
+  final UserProfile? user;
+  final List<Track> recent;
+  final List<Playlist> madeForYou;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 3,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 8),
+            children: [
+              const _NowPlayingCard(),
+              const SizedBox(height: 6),
+              _RecentlyPlayedCard(tracks: recent),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 2,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 8),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _ProfileCard(user: user)),
+                  const SizedBox(width: 6),
+                  const Expanded(child: _ClockCard()),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const _VolumeCard(),
+              const SizedBox(height: 6),
+              const _QuickLinksCard(),
+              const SizedBox(height: 6),
+              _MadeForYouCard(playlists: madeForYou),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Two equal cards on a normal phone, stacked on very narrow screens so the
+/// content never gets squeezed into an unreadable, off-centre column.
+class _PhonePair extends StatelessWidget {
+  const _PhonePair({required this.first, required this.second});
+  final Widget first;
+  final Widget second;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = _homeGap(context);
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth < 360) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            first,
+            SizedBox(height: gap),
+            second,
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: first),
+          SizedBox(width: gap),
+          Expanded(child: second),
+        ],
+      );
+    });
+  }
+}
+
 class _TabletBento extends StatelessWidget {
-  const _TabletBento({this.user, required this.recent, required this.madeForYou});
+  const _TabletBento(
+      {this.user, required this.recent, required this.madeForYou});
   final UserProfile? user;
   final List<Track> recent;
   final List<Playlist> madeForYou;
@@ -133,21 +239,12 @@ class _TabletBento extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
+        const Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Expanded(flex: 3, child: _NowPlayingCard()),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: Column(
-                children: [
-                  _DailyMinutesCard(user: user),
-                  const SizedBox(height: 12),
-                  const _VolumeCard(),
-                ],
-              ),
-            ),
+            Expanded(flex: 3, child: _NowPlayingCard()),
+            SizedBox(width: 12),
+            Expanded(flex: 2, child: _VolumeCard()),
           ],
         ),
         const SizedBox(height: 12),
@@ -206,21 +303,15 @@ class _WideBento extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Expanded(
+            const Expanded(
               flex: 2,
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: _DailyMinutesCard(user: user)),
-                      const SizedBox(width: 12),
-                      const Expanded(child: _VolumeCard()),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const _QuickLinksCard(),
-                  const SizedBox(height: 12),
-                  const _QuoteCard(),
+                  _VolumeCard(),
+                  SizedBox(height: 12),
+                  _QuickLinksCard(),
+                  SizedBox(height: 12),
+                  _QuoteCard(),
                 ],
               ),
             ),
@@ -239,13 +330,13 @@ List<Widget> _stagger(List<Widget> children) {
     for (var i = 0; i < children.length; i++)
       children[i]
           .animate()
-          .fadeIn(delay: (40 * i).ms, duration: 220.ms, curve: Curves.easeOut)
+          .fadeIn(delay: (16 * i).ms, duration: 180.ms, curve: Curves.easeOut)
           .slideY(
-            begin: 0.08,
+            begin: 0.03,
             end: 0,
-            delay: (40 * i).ms,
-            duration: 220.ms,
-            curve: Curves.easeOutBack,
+            delay: (16 * i).ms,
+            duration: 180.ms,
+            curve: Curves.easeOut,
           ),
   ];
 }
@@ -277,49 +368,57 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final u = user;
+    final compact = _compactHome(context);
+    final avatar = fitOnPhone(context, compact ? 46 : 58, minFactor: 0.72);
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Row(
         children: [
           Container(
-            width: 58,
-            height: 58,
+            width: avatar,
+            height: avatar,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: colors.accent, width: 3),
+              border: Border.all(color: colors.accent, width: compact ? 2 : 3),
               color: colors.cardElevated,
             ),
             clipBehavior: Clip.antiAlias,
             child: u == null
-                ? Icon(PhosphorIconsRegular.user, color: colors.textSecondary)
+                ? Icon(PhosphorIconsRegular.user,
+                    color: colors.textSecondary, size: compact ? 20 : 24)
                 : CachedNetworkImage(
                     imageUrl: u.avatarUrl,
                     fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => Icon(
-                        PhosphorIconsRegular.user,
+                    errorWidget: (_, __, ___) => Icon(PhosphorIconsRegular.user,
                         color: colors.textSecondary),
                   ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: compact ? 8 : 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   u?.username ?? 'listener',
-                  style: AppTypography.title(color: colors.textPrimary),
+                  style: compact
+                      ? AppTypography.pixel(
+                          size: 12, color: colors.textPrimary, height: 1.2)
+                      : AppTypography.title(color: colors.textPrimary),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
+                SizedBox(height: compact ? 2 : 4),
                 Text(
                   u?.handle ?? '@guest',
                   style: AppTypography.caption(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: compact ? 4 : 6),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 6 : 8, vertical: compact ? 2 : 3),
                   decoration: BoxDecoration(
                     color: colors.cardElevated,
                     borderRadius: BorderRadius.circular(8),
@@ -370,31 +469,51 @@ class _ClockCardState extends State<_ClockCard> {
     final mm = _now.minute.toString().padLeft(2, '0');
     final blink = _now.second.isEven ? ':' : ' ';
     const months = [
-      'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-      'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC'
     ];
     const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
     final date =
         '${days[_now.weekday - 1]} ${_now.day} ${months[_now.month - 1]}';
 
+    final compact = _compactHome(context);
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('user@aesthetic ~ \$ clock',
               style: AppTypography.prompt(color: colors.cyan)),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           FittedBox(
             alignment: Alignment.centerLeft,
             fit: BoxFit.scaleDown,
             child: Text(
               '$hh$blink$mm',
-              style: AppTypography.display(color: colors.textPrimary),
+              style: compact
+                  ? AppTypography.pixel(
+                      size: 22, color: colors.textPrimary, height: 1.1)
+                  : AppTypography.display(color: colors.textPrimary),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(date, style: AppTypography.caption(color: colors.purple)),
+          SizedBox(height: compact ? 4 : 6),
+          Text(
+            date,
+            style: AppTypography.caption(color: colors.purple),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );
@@ -410,26 +529,33 @@ class _NowPlayingCard extends ConsumerWidget {
     final audio = ref.watch(audioPlayerServiceProvider);
     final snap = ref.watch(audioSnapshotProvider).asData?.value ?? audio.state;
     final track = snap.currentTrack;
+    final compact = _compactHome(context);
+    final art = fitOnPhone(context, compact ? 68 : 92, minFactor: 0.62);
+    final ctrl = compact ? 32.0 : 36.0;
+    final gap = compact ? 4.0 : 8.0;
 
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       onTap: track == null ? null : () => context.push('/now-playing'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('user@aesthetic ~ \$ now_playing',
               style: AppTypography.prompt(color: colors.green)),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 6 : 12),
           if (track == null)
             Row(
               children: [
                 Icon(PhosphorIconsRegular.musicNotesSimple,
-                    color: colors.textSecondary, size: 32),
-                const SizedBox(width: 12),
+                    color: colors.textSecondary, size: compact ? 26 : 32),
+                SizedBox(width: compact ? 8 : 12),
                 Expanded(
                   child: Text(
                     'Nothing playing. Pick a track to start the vibe.',
-                    style: AppTypography.body(color: colors.textSecondary),
+                    style: compact
+                        ? AppTypography.caption(color: colors.textSecondary)
+                        : AppTypography.body(color: colors.textSecondary),
                   ),
                 ),
               ],
@@ -441,11 +567,12 @@ class _NowPlayingCard extends ConsumerWidget {
                 Hero(
                   tag: 'home-art-${track.id}',
                   child: Container(
-                    width: 92,
-                    height: 92,
+                    width: art,
+                    height: art,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.border, width: 3),
+                      borderRadius: BorderRadius.circular(compact ? 8 : 12),
+                      border: Border.all(
+                          color: colors.border, width: compact ? 2 : 3),
                       color: colors.cardElevated,
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -458,65 +585,85 @@ class _NowPlayingCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
+                SizedBox(width: compact ? 10 : 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         track.title,
-                        maxLines: 2,
+                        maxLines: compact ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.title(color: colors.textPrimary),
+                        style: compact
+                            ? AppTypography.pixel(
+                                size: 12,
+                                color: colors.textPrimary,
+                                height: 1.2)
+                            : AppTypography.title(color: colors.textPrimary),
                       ),
-                      const SizedBox(height: 4),
-                      Text(track.artist, style: AppTypography.caption()),
-                      const SizedBox(height: 10),
-                      _PixelProgressBar(progress: snap.progress),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          PixelButton.icon(
-                            icon: PhosphorIconsBold.shuffle,
-                            onTap: () => audio.toggleShuffle(),
-                            size: 36,
-                            iconSize: 16,
-                            selected: snap.shuffle,
-                            iconColor: snap.shuffle
-                                ? colors.accent
-                                : colors.textSecondary,
-                            borderColor:
-                                snap.shuffle ? colors.accent : colors.border,
-                          ),
-                          const SizedBox(width: 8),
-                          PixelButton.icon(
-                            icon: PhosphorIconsBold.skipBack,
-                            onTap: () => audio.previous(),
-                            size: 36,
-                            iconSize: 16,
-                          ),
-                          const SizedBox(width: 8),
-                          PixelButton.icon(
-                            icon: snap.playing
-                                ? PhosphorIconsFill.pause
-                                : PhosphorIconsFill.play,
-                            onTap: () => audio.togglePlayPause(),
-                            size: 40,
-                            iconSize: 18,
-                            color: colors.cardElevated,
-                            borderColor: colors.accent,
-                            iconColor: colors.accent,
-                          ),
-                          const SizedBox(width: 8),
-                          PixelButton.icon(
-                            icon: PhosphorIconsBold.skipForward,
-                            onTap: () => audio.next(),
-                            size: 36,
-                            iconSize: 16,
-                          ),
-                          const SizedBox(width: 8),
-                          _RepeatButton(mode: snap.repeatMode, onTap: audio.cycleRepeat),
-                        ],
+                      SizedBox(height: compact ? 2 : 4),
+                      Text(
+                        track.artist,
+                        style: AppTypography.caption(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      SizedBox(height: compact ? 6 : 10),
+                      _PixelProgressBar(
+                          progress: snap.progress, compact: compact),
+                      SizedBox(height: compact ? 6 : 10),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PixelButton.icon(
+                              icon: PhosphorIconsBold.shuffle,
+                              onTap: () => audio.toggleShuffle(),
+                              size: ctrl,
+                              iconSize: compact ? 14 : 16,
+                              selected: snap.shuffle,
+                              iconColor: snap.shuffle
+                                  ? colors.accent
+                                  : colors.textSecondary,
+                              borderColor:
+                                  snap.shuffle ? colors.accent : colors.border,
+                            ),
+                            SizedBox(width: gap),
+                            PixelButton.icon(
+                              icon: PhosphorIconsBold.skipBack,
+                              onTap: () => audio.previous(),
+                              size: ctrl,
+                              iconSize: compact ? 14 : 16,
+                            ),
+                            SizedBox(width: gap),
+                            PixelButton.icon(
+                              icon: snap.playing
+                                  ? PhosphorIconsFill.pause
+                                  : PhosphorIconsFill.play,
+                              onTap: () => audio.togglePlayPause(),
+                              size: compact ? 36 : 40,
+                              iconSize: compact ? 16 : 18,
+                              color: colors.cardElevated,
+                              borderColor: colors.accent,
+                              iconColor: colors.accent,
+                            ),
+                            SizedBox(width: gap),
+                            PixelButton.icon(
+                              icon: PhosphorIconsBold.skipForward,
+                              onTap: () => audio.next(),
+                              size: ctrl,
+                              iconSize: compact ? 14 : 16,
+                            ),
+                            SizedBox(width: gap),
+                            _RepeatButton(
+                              mode: snap.repeatMode,
+                              onTap: audio.cycleRepeat,
+                              compact: compact,
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -530,9 +677,14 @@ class _NowPlayingCard extends ConsumerWidget {
 }
 
 class _RepeatButton extends StatelessWidget {
-  const _RepeatButton({required this.mode, required this.onTap});
+  const _RepeatButton({
+    required this.mode,
+    required this.onTap,
+    this.compact = false,
+  });
   final RepeatMode mode;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -543,8 +695,8 @@ class _RepeatButton extends StatelessWidget {
           ? PhosphorIconsBold.repeatOnce
           : PhosphorIconsBold.repeat,
       onTap: onTap,
-      size: 36,
-      iconSize: 16,
+      size: compact ? 32 : 36,
+      iconSize: compact ? 14 : 16,
       selected: active,
       iconColor: active ? colors.accent : colors.textSecondary,
       borderColor: active ? colors.accent : colors.border,
@@ -553,8 +705,9 @@ class _RepeatButton extends StatelessWidget {
 }
 
 class _PixelProgressBar extends StatelessWidget {
-  const _PixelProgressBar({required this.progress});
+  const _PixelProgressBar({required this.progress, this.compact = false});
   final double progress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -563,11 +716,11 @@ class _PixelProgressBar extends StatelessWidget {
       final w = c.maxWidth;
       final fill = (w * progress.clamp(0.0, 1.0));
       return Container(
-        height: 10,
+        height: compact ? 7 : 10,
         decoration: BoxDecoration(
           color: colors.cardElevated,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: colors.border, width: 2),
+          border: Border.all(color: colors.border, width: compact ? 1.5 : 2),
         ),
         alignment: Alignment.centerLeft,
         child: AnimatedContainer(
@@ -584,43 +737,6 @@ class _PixelProgressBar extends StatelessWidget {
   }
 }
 
-class _DailyMinutesCard extends StatelessWidget {
-  const _DailyMinutesCard({this.user});
-  final UserProfile? user;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final listened = user?.dailyMinutesListened ?? 0;
-    final goal = (user?.dailyMinutesGoal ?? 120).clamp(1, 100000);
-    final progress = (listened / goal).clamp(0.0, 1.0);
-    return PixelCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        children: [
-          Text('DAILY MIN', style: AppTypography.label(color: colors.textSecondary)),
-          const SizedBox(height: 10),
-          RingProgress(
-            value: progress,
-            size: 92,
-            strokeWidth: 10,
-            color: colors.green,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$listened', style: AppTypography.title(color: colors.textPrimary)),
-                Text('min', style: AppTypography.caption()),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text('goal $goal', style: AppTypography.caption()),
-        ],
-      ),
-    );
-  }
-}
-
 class _VolumeCard extends ConsumerWidget {
   const _VolumeCard();
 
@@ -630,45 +746,95 @@ class _VolumeCard extends ConsumerWidget {
     final audio = ref.watch(audioPlayerServiceProvider);
     final snap = ref.watch(audioSnapshotProvider).asData?.value ?? audio.state;
     final vol = snap.volume;
-    return PixelCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        children: [
-          Text('VOLUME', style: AppTypography.label(color: colors.textSecondary)),
-          const SizedBox(height: 10),
-          RingProgress(
-            value: vol,
-            size: 92,
-            strokeWidth: 10,
-            color: colors.purple,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIconsFill.speakerHigh,
-                    color: colors.textPrimary, size: 20),
-                const SizedBox(height: 2),
-                Text('${(vol * 100).round()}%',
-                    style: AppTypography.caption(color: colors.textPrimary)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+    final compact = _compactHome(context);
+
+    Widget ring() => RingProgress(
+          value: vol,
+          size: compact ? 66 : fitOnPhone(context, 92, minFactor: 0.66),
+          strokeWidth: compact ? 7 : 10,
+          color: colors.purple,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              GestureDetector(
-                onTap: () => audio.setVolume((vol - 0.1).clamp(0.0, 1.0)),
-                child: Icon(PhosphorIconsBold.minus,
-                    size: 18, color: colors.textSecondary),
-              ),
-              const SizedBox(width: 16),
-              GestureDetector(
-                onTap: () => audio.setVolume((vol + 0.1).clamp(0.0, 1.0)),
-                child: Icon(PhosphorIconsBold.plus,
-                    size: 18, color: colors.textSecondary),
-              ),
+              Icon(PhosphorIconsFill.speakerHigh,
+                  color: colors.textPrimary, size: compact ? 16 : 20),
+              SizedBox(height: compact ? 1 : 2),
+              Text('${(vol * 100).round()}%',
+                  style: compact
+                      ? AppTypography.pixel(size: 9, color: colors.textPrimary)
+                      : AppTypography.caption(color: colors.textPrimary)),
             ],
           ),
+        );
+
+    Widget slider() => SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            activeTrackColor: colors.purple,
+            inactiveTrackColor: colors.border,
+            thumbColor: colors.purple,
+            overlayColor: colors.purple.withValues(alpha: 0.16),
+            trackHeight: 4,
+          ),
+          child: Slider(
+            value: vol,
+            min: 0,
+            max: 1,
+            onChanged: (v) => audio.setVolume(v),
+          ),
+        );
+
+    Widget stepper() => Row(
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            PixelButton.icon(
+              icon: PhosphorIconsBold.minus,
+              size: compact ? 30 : 34,
+              iconSize: compact ? 14 : 16,
+              tooltip: 'Volume down',
+              onTap: () => audio.setVolume((vol - 0.1).clamp(0.0, 1.0)),
+            ),
+            SizedBox(width: compact ? 10 : 12),
+            PixelButton.icon(
+              icon: PhosphorIconsBold.plus,
+              size: compact ? 30 : 34,
+              iconSize: compact ? 14 : 16,
+              tooltip: 'Volume up',
+              onTap: () => audio.setVolume((vol + 0.1).clamp(0.0, 1.0)),
+            ),
+          ],
+        );
+
+    return PixelCard(
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
+      child: Column(
+        children: [
+          Text('VOLUME',
+              style: AppTypography.label(color: colors.textSecondary)),
+          SizedBox(height: compact ? 6 : 10),
+          if (compact)
+            Row(
+              children: [
+                ring(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(height: 30, child: slider()),
+                      stepper(),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            ring(),
+            const SizedBox(height: 6),
+            slider(),
+            stepper(),
+          ],
         ],
       ),
     );
@@ -681,34 +847,53 @@ class _QuickLinksCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final compact = _compactHome(context);
     final icons = <String, IconData>{
       'github': PhosphorIconsRegular.githubLogo,
       'discord': PhosphorIconsRegular.discordLogo,
-      'youtube': PhosphorIconsRegular.youtubeLogo,
-      'lastfm': PhosphorIconsRegular.musicNotes,
     };
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('QUICK LINKS',
               style: AppTypography.label(color: colors.textSecondary)),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           Wrap(
-            spacing: 10,
-            runSpacing: 10,
+            spacing: compact ? 12 : 14,
+            runSpacing: compact ? 6 : 10,
             children: [
               for (final link in MockData.quickLinks)
-                PixelButton.icon(
-                  icon: icons[link.icon] ?? PhosphorIconsRegular.link,
-                  tooltip: link.label,
-                  size: 44,
-                  iconSize: 20,
-                  iconColor: colors.accentCycle[link.colorIndex % colors.accentCycle.length],
-                  borderColor: colors.accentCycle[link.colorIndex % colors.accentCycle.length]
-                      .withValues(alpha: 0.7),
-                  onTap: () {},
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PixelButton.icon(
+                      icon: icons[link.icon] ?? PhosphorIconsRegular.link,
+                      tooltip: link.label,
+                      size: compact ? 38 : 44,
+                      iconSize: compact ? 17 : 20,
+                      iconColor: colors.accentCycle[
+                          link.colorIndex % colors.accentCycle.length],
+                      borderColor: colors.accentCycle[
+                              link.colorIndex % colors.accentCycle.length]
+                          .withValues(alpha: 0.7),
+                      onTap: () => openQuickLink(
+                        context,
+                        label: link.label,
+                        value: link.value,
+                        copyOnly: link.copyOnly,
+                      ),
+                    ),
+                    SizedBox(height: compact ? 3 : 4),
+                    Text(
+                      link.label,
+                      style: AppTypography.caption(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -724,25 +909,30 @@ class _QuoteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final compact = _compactHome(context);
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('MOOD / QUOTE',
               style: AppTypography.label(color: colors.textSecondary)),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           Text(
             MockData.quoteOfDay,
+            maxLines: compact ? 2 : null,
+            overflow: compact ? TextOverflow.ellipsis : null,
             style: AppTypography.mono(
-              size: 13,
+              size: compact ? 12 : 13,
               color: colors.textPrimary,
               fontStyle: FontStyle.italic,
-              height: 1.5,
+              height: compact ? 1.35 : 1.5,
             ),
           ),
-          const SizedBox(height: 8),
-          Text('— system.log', style: AppTypography.caption(color: colors.yellow)),
+          SizedBox(height: compact ? 4 : 8),
+          Text('— system.log',
+              style: AppTypography.caption(color: colors.yellow)),
         ],
       ),
     );
@@ -757,21 +947,25 @@ class _RecentlyPlayedCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final audio = ref.watch(audioPlayerServiceProvider);
+    final compact = _compactHome(context);
+    final shown = compact ? tracks.take(3).toList() : tracks;
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('user@aesthetic ~ \$ recently_played',
               style: AppTypography.prompt(color: colors.blue)),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           if (tracks.isEmpty)
             Text('No history yet.', style: AppTypography.caption())
           else
-            for (var i = 0; i < tracks.length; i++)
+            for (var i = 0; i < shown.length; i++)
               _TrackRow(
-                track: tracks[i],
-                onTap: () => audio.playTrack(tracks[i], queue: tracks, index: i),
+                track: shown[i],
+                compact: compact,
+                onTap: () => audio.playTrack(shown[i], queue: shown, index: i),
               ),
         ],
       ),
@@ -780,15 +974,21 @@ class _RecentlyPlayedCard extends ConsumerWidget {
 }
 
 class _TrackRow extends StatelessWidget {
-  const _TrackRow({required this.track, required this.onTap});
+  const _TrackRow({
+    required this.track,
+    required this.onTap,
+    this.compact = false,
+  });
   final Track track;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final art = compact ? 34.0 : 40.0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: compact ? 6 : 8),
       child: InkWell(
         onTap: () {
           HapticFeedback.selectionClick();
@@ -798,8 +998,8 @@ class _TrackRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: art,
+              height: art,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: colors.border, width: 2),
@@ -812,7 +1012,7 @@ class _TrackRow extends StatelessWidget {
                     Container(color: colors.cardElevated),
               ),
             ),
-            const SizedBox(width: 10),
+            SizedBox(width: compact ? 8 : 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,7 +1020,9 @@ class _TrackRow extends StatelessWidget {
                   Text(track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.body(color: colors.textPrimary)),
+                      style: compact
+                          ? AppTypography.caption(color: colors.textPrimary)
+                          : AppTypography.body(color: colors.textPrimary)),
                   Text(track.artist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -843,24 +1045,29 @@ class _MadeForYouCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final compact = _compactHome(context);
     return PixelCard(
-      padding: const EdgeInsets.all(14),
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('MADE FOR YOU',
               style: AppTypography.label(color: colors.textSecondary)),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           if (playlists.isEmpty)
             Text('Refreshing picks...', style: AppTypography.caption())
           else
             SizedBox(
-              height: 168,
+              height: compact ? 126 : 168,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: playlists.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, i) => _PlaylistTile(playlist: playlists[i]),
+                separatorBuilder: (_, __) => SizedBox(width: compact ? 8 : 12),
+                itemBuilder: (context, i) => _PlaylistTile(
+                  playlist: playlists[i],
+                  compact: compact,
+                ),
               ),
             ),
         ],
@@ -870,8 +1077,9 @@ class _MadeForYouCard extends StatelessWidget {
 }
 
 class _PlaylistTile extends StatelessWidget {
-  const _PlaylistTile({required this.playlist});
+  const _PlaylistTile({required this.playlist, this.compact = false});
   final Playlist playlist;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -881,12 +1089,12 @@ class _PlaylistTile extends StatelessWidget {
       shadowOffset: const Offset(4, 4),
       onTap: () => context.push('/playlist/${playlist.id}'),
       child: SizedBox(
-        width: 140,
+        width: compact ? 118 : 140,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              height: 96,
+              height: compact ? 72 : 96,
               width: double.infinity,
               decoration: BoxDecoration(
                 border: Border(
@@ -901,7 +1109,7 @@ class _PlaylistTile extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(compact ? 6 : 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -911,10 +1119,10 @@ class _PlaylistTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.label(color: colors.textPrimary),
                   ),
-                  const SizedBox(height: 2),
+                  SizedBox(height: compact ? 1 : 2),
                   Text(
                     playlist.description,
-                    maxLines: 2,
+                    maxLines: compact ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.caption(),
                   ),
@@ -927,6 +1135,16 @@ class _PlaylistTile extends StatelessWidget {
     );
   }
 }
+
+/// Phone portrait and sideways phones use the denser widget sizing. Tablets
+/// and monitors keep the larger original cards.
+bool _compactHome(BuildContext context) =>
+    isPhone(context) || isShortLandscape(context);
+
+EdgeInsets _homeCardPadding(BuildContext context) =>
+    EdgeInsets.all(_compactHome(context) ? 10 : 14);
+
+double _homeGap(BuildContext context) => _compactHome(context) ? 8 : 12;
 
 String _fmt(Duration d) {
   final m = d.inMinutes;

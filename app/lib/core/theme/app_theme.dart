@@ -10,8 +10,9 @@ import 'app_typography.dart';
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData build({Color? accent}) {
-    final colors = accent == null ? AppColors.dark : AppColors.dark.copyWithAccent(accent);
+  static ThemeData build({AppColors? palette, Color? accent}) {
+    final base = palette ?? AppColors.dark;
+    final colors = accent == null ? base : base.copyWithAccent(accent);
     const pixel = AppTypography.pixelFamily;
     const mono = AppTypography.monoFamily;
 

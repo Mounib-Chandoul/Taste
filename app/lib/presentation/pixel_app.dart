@@ -10,13 +10,25 @@ class PixelApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final accent = ref.watch(accentColorProvider);
+    final theme = ref.watch(themeControllerProvider);
     final router = appRouter;
     return MaterialApp.router(
       title: 'Music Lab — Pixel',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.build(accent: accent),
+      theme:
+          AppTheme.build(palette: theme.preset.palette, accent: theme.accent),
       routerConfig: router,
+      // Phones often apply a large system font scale. The dense pixel layout
+      // uses fixed-size rows, so cap the scale to keep it aligned on both a
+      // phone and a wide monitor.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final factor = (mq.textScaler.scale(16) / 16).clamp(1.0, 1.15);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(factor)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
   }
 }
