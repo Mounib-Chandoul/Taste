@@ -67,6 +67,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listen(sleepTimerControllerProvider, (_, __) {});
     // Start throttled queue/position syncing for signed-in sessions.
     ref.read(playbackSyncProvider);
+    // If Android notifications were denied at startup, ask again the first
+    // time music actually plays so the shade controls can appear.
+    ref.read(notificationPermissionNudgeProvider);
 
     // Cheap ETag revalidation keeps newly added songs visible without a
     // manual rescan/restart. A 304 costs one small request and no JSON parse.
@@ -139,6 +142,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _goTo(int index) {
+    // Tapping the nav while typing should close the keyboard, not leave it
+    // hovering over the next tab.
+    FocusManager.instance.primaryFocus?.unfocus();
     ref.read(shellTabProvider.notifier).state = index;
     unawaited(SharedPreferences.getInstance()
         .then((p) => p.setInt('shell.tab', index)));
@@ -150,6 +156,8 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _onPageChanged(int index) {
+    // Swiping away from Search should dismiss its keyboard too.
+    FocusManager.instance.primaryFocus?.unfocus();
     if (ref.read(shellTabProvider) != index) {
       ref.read(shellTabProvider.notifier).state = index;
     }
@@ -158,6 +166,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _openNowPlaying() {
+    FocusManager.instance.primaryFocus?.unfocus();
     context.push('/now-playing');
   }
 

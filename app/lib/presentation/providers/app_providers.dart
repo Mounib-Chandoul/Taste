@@ -332,6 +332,41 @@ final mediaNotificationPermissionProvider =
   return Permission.notification.status;
 });
 
+const _notificationNudgeKey = 'musiclab.notification.nudged';
+
+/// Android 13+ users who deny the startup prompt still need the shade player.
+/// Watch for the first real play (an explicit user action) and ask once there.
+/// AppShell reads this provider so it lives for the whole signed-in session.
+final notificationPermissionNudgeProvider = Provider<void>((ref) {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  var fired = false;
+
+  Future<void> requestOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_notificationNudgeKey) ?? false) return;
+      await prefs.setBool(_notificationNudgeKey, true);
+      final status = await Permission.notification.status;
+      if (status != PermissionStatus.granted &&
+          status != PermissionStatus.provisional) {
+        await Permission.notification.request();
+        ref.invalidate(mediaNotificationPermissionProvider);
+      }
+    } catch (_) {
+      // A permission dialog must never interrupt playback.
+    }
+  }
+
+  ref.listen<AsyncValue<AudioPlayerSnapshot>>(
+    audioSnapshotProvider,
+    (_, next) {
+      if (fired || !(next.asData?.value.playing ?? false)) return;
+      fired = true;
+      unawaited(requestOnce());
+    },
+  );
+});
+
 /// Wi-Fi-only offline sync for playlists selected in Settings or on a
 /// playlist's detail page. Null when there is no server/download manager.
 final autoDownloadServiceProvider = Provider<AutoDownloadService?>((ref) {

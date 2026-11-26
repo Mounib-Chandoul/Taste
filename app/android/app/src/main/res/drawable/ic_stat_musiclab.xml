@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome small icon for the Android media notification. Android tints
+     this white, so it deliberately contains no other colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15,3h3v12h-3z M18,3h4v3h-4z M20,6h2v3h-2z M8,14h8v6H8z M6,16h2v4H6z M16,16h2v4h-2z" />
+</vector>

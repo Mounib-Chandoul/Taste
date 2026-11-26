@@ -18,11 +18,30 @@ final Stream<DateTime> _clock = Stream<DateTime>.periodic(
   (_) => DateTime.now(),
 ).asBroadcastStream();
 
-class NowPlayingScreen extends ConsumerWidget {
+class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // The player can open over the search tab. Drop the keyboard immediately
+    // so it neither stays up nor springs back when the player is collapsed.
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void _collapse() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    Navigator.of(context).maybePop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colors;
     final audio = ref.watch(audioPlayerServiceProvider);
     final snap = ref.watch(audioSnapshotProvider).asData?.value ?? audio.state;
@@ -46,7 +65,7 @@ class NowPlayingScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                     PixelButton.label(
                       label: 'GO BACK',
-                      onTap: () => Navigator.of(context).maybePop(),
+                      onTap: _collapse,
                     ),
                   ],
                 ),
@@ -62,10 +81,7 @@ class NowPlayingScreen extends ConsumerWidget {
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) > 320) {
-            HapticFeedback.selectionClick();
-            Navigator.of(context).maybePop();
-          }
+          if ((details.primaryVelocity ?? 0) > 320) _collapse();
         },
         child: GridBackground(
           child: SafeArea(
@@ -241,6 +257,7 @@ class _TopBar extends ConsumerWidget {
           PixelButton.icon(
             icon: PhosphorIconsBold.caretDown,
             onTap: () {
+              FocusManager.instance.primaryFocus?.unfocus();
               HapticFeedback.selectionClick();
               Navigator.of(context).maybePop();
             },

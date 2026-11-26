@@ -6,7 +6,9 @@ import '../../core/theme/app_colors.dart';
 
 /// Pixel-style blocky equalizer bars in accent colors.
 ///
-/// Animates while [active] is true; settles to low bars when paused.
+/// Animates while [active] is true. Pausing eases the bars down to rest over
+/// [settleDuration] instead of snapping, and resuming eases them back up, so
+/// the player never feels like it jumps.
 class EqualizerBars extends StatefulWidget {
   const EqualizerBars({
     super.key,
@@ -25,38 +27,58 @@ class EqualizerBars extends StatefulWidget {
   final double gap;
   final List<Color>? colors;
 
+  static const settleDuration = Duration(milliseconds: 450);
+
   @override
   State<EqualizerBars> createState() => _EqualizerBarsState();
 }
 
 class _EqualizerBarsState extends State<EqualizerBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+    with TickerProviderStateMixin {
+  late final AnimationController _phase;
+  late final AnimationController _settle;
+  late final Animation<double> _activity;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _phase = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
-    if (widget.active) _ctrl.repeat();
+    _settle = AnimationController(
+      vsync: this,
+      duration: EqualizerBars.settleDuration,
+      value: widget.active ? 1 : 0,
+    );
+    _activity = CurvedAnimation(
+      parent: _settle,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInOutCubic,
+    );
+    if (widget.active) _phase.repeat(reverse: true);
   }
 
   @override
   void didUpdateWidget(covariant EqualizerBars oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !_ctrl.isAnimating) {
-      _ctrl.repeat();
-    } else if (!widget.active && _ctrl.isAnimating) {
-      _ctrl.stop();
-      _ctrl.value = 0.15;
+    if (widget.active == oldWidget.active) return;
+    if (widget.active) {
+      if (!_phase.isAnimating) _phase.repeat(reverse: true);
+      _settle.forward();
+    } else {
+      _settle.reverse().whenComplete(() {
+        // Stop the phase only after the bars have actually reached rest. If
+        // playback resumed mid-settle, `widget.active` keeps them running.
+        if (mounted && !widget.active) _phase.stop();
+      });
     }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _phase.dispose();
+    _settle.dispose();
     super.dispose();
   }
 
@@ -75,12 +97,12 @@ class _EqualizerBarsState extends State<EqualizerBars>
         width: widget.width,
         height: widget.height,
         child: AnimatedBuilder(
-          animation: _ctrl,
+          animation: Listenable.merge([_phase, _settle]),
           builder: (context, _) {
             return CustomPaint(
               painter: _BarsPainter(
-                t: _ctrl.value,
-                active: widget.active,
+                t: _phase.value,
+                strength: _activity.value,
                 barCount: widget.barCount,
                 gap: widget.gap,
                 colors: palette,
@@ -96,14 +118,14 @@ class _EqualizerBarsState extends State<EqualizerBars>
 class _BarsPainter extends CustomPainter {
   _BarsPainter({
     required this.t,
-    required this.active,
+    required this.strength,
     required this.barCount,
     required this.gap,
     required this.colors,
   });
 
   final double t;
-  final bool active;
+  final double strength;
   final int barCount;
   final double gap;
   final List<Color> colors;
@@ -113,12 +135,16 @@ class _BarsPainter extends CustomPainter {
     final totalGap = gap * (barCount - 1);
     final barW = ((size.width - totalGap) / barCount).clamp(2.0, size.width);
     const step = 3.0; // blocky "pixel" steps
+    const rest = 0.18;
 
     for (var i = 0; i < barCount; i++) {
       final phase = (t * 2 * math.pi) + i * 1.3;
       final wave = (math.sin(phase) + 1) / 2; // 0..1
       final wave2 = (math.sin(phase * 1.7 + 0.8) + 1) / 2;
-      final raw = active ? (0.25 + 0.75 * (0.6 * wave + 0.4 * wave2)) : 0.18;
+      final moving = 0.25 + 0.75 * (0.6 * wave + 0.4 * wave2);
+      // Blend the moving wave into the resting height. `strength` is animated,
+      // so pausing glides down instead of cutting to a flat line.
+      final raw = rest + (moving - rest) * strength;
       final stepped = (raw * (size.height / step)).round() * step;
       final h = stepped.clamp(step, size.height);
       final x = i * (barW + gap);
@@ -139,7 +165,7 @@ class _BarsPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _BarsPainter old) {
     return old.t != t ||
-        old.active != active ||
+        old.strength != strength ||
         old.barCount != barCount ||
         old.gap != gap;
   }
