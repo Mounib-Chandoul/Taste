@@ -11,6 +11,7 @@ import asyncio
 import mimetypes
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -23,12 +24,24 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from .auth import login as auth_login
-from .auth import revoke, verify, verify_flexible
+from .auth import revoke, verify, verify_admin, verify_flexible
 from .config import MUSIC_DIR, SCAN_ON_START, WEB_DIR
 from .db import get_db, get_meta, init_db, session_scope
-from .models import Album, Playlist, PlaylistTrack, Track
+from .models import Album, Playlist, PlaylistTrack, Track, User
 from .scanner import ensure_cover_path, is_scanning, scan_library
 from .search import fts_available, search_ids
+from .users import (
+    active_admin_count,
+    find_user,
+    get_user,
+    hash_password,
+    mark_bootstrap_password,
+    normalize_username,
+    require_admin,
+    user_dto,
+    validate_password,
+    verify_password,
+)
 
 CHUNK = 64 * 1024
 
@@ -165,6 +178,155 @@ def do_logout(authorization: str | None = Header(default=None)):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ users
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    role: str = "user"
+
+
+class UserUpdate(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+    password: str | None = None
+    revoke_sessions: bool = False
+
+
+@app.get("/api/me")
+def current_account(user: str = Depends(verify)):
+    with session_scope() as session:
+        row = get_user(session, user)
+        if row is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user_dto(row)
+
+
+@app.post("/api/me/password")
+def change_own_password(body: PasswordChange, user: str = Depends(verify)):
+    with session_scope() as session:
+        row = get_user(session, user)
+        if row is None or not verify_password(body.current_password, row.password_hash):
+            raise HTTPException(status_code=400, detail="Current password is incorrect")
+        row.password_hash = hash_password(validate_password(body.new_password))
+        mark_bootstrap_password(session, row.username, body.new_password)
+        return {"ok": True}
+
+
+@app.get("/api/users")
+def list_users(user: str = Depends(verify_admin)):
+    with session_scope() as session:
+        rows = session.query(User).order_by(User.id).all()
+        return {"users": [user_dto(row) for row in rows]}
+
+
+@app.post("/api/users")
+def create_user(body: UserCreate, user: str = Depends(verify_admin)):
+    name = normalize_username(body.username)
+    password = validate_password(body.password)
+    role = "admin" if body.role == "admin" else "user"
+    with session_scope() as session:
+        require_admin(session, user)
+        if get_user(session, name) is not None:
+            raise HTTPException(status_code=409, detail="Username already exists")
+        row = User(
+            username=name,
+            password_hash=hash_password(password),
+            role=role,
+            active=1,
+            token_epoch=0.0,
+            created_at=time.time(),
+        )
+        session.add(row)
+        session.flush()
+        return user_dto(row)
+
+
+@app.patch("/api/users/{user_id}")
+def update_user(user_id: int, body: UserUpdate, user: str = Depends(verify_admin)):
+    with session_scope() as session:
+        require_admin(session, user)
+        row = find_user(session, user_id)
+
+        if body.role is not None:
+            role = "admin" if body.role == "admin" else "user"
+            if (
+                row.role == "admin"
+                and role != "admin"
+                and active_admin_count(session) <= 1
+            ):
+                raise HTTPException(
+                    status_code=400, detail="At least one active admin is required"
+                )
+            row.role = role
+
+        if body.active is not None:
+            active = bool(body.active)
+            if (
+                row.role == "admin"
+                and not active
+                and active_admin_count(session) <= 1
+            ):
+                raise HTTPException(
+                    status_code=400, detail="At least one active admin is required"
+                )
+            row.active = 1 if active else 0
+
+        if body.password:
+            row.password_hash = hash_password(validate_password(body.password))
+            mark_bootstrap_password(session, row.username, body.password)
+
+        if body.revoke_sessions:
+            row.token_epoch = time.time() * 1000
+        return user_dto(row)
+
+
+@app.post("/api/users/{user_id}/revoke")
+def revoke_user_sessions(user_id: int, user: str = Depends(verify_admin)):
+    with session_scope() as session:
+        require_admin(session, user)
+        row = find_user(session, user_id)
+        row.token_epoch = time.time() * 1000
+        return {"ok": True}
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int, user: str = Depends(verify_admin)):
+    with session_scope() as session:
+        require_admin(session, user)
+        row = find_user(session, user_id)
+        if row.username == user:
+            raise HTTPException(status_code=400, detail="You cannot delete your own account")
+        if row.role == "admin" and active_admin_count(session) <= 1:
+            raise HTTPException(
+                status_code=400, detail="At least one active admin is required"
+            )
+
+        owned = [
+            playlist.id
+            for playlist in session.query(Playlist)
+            .filter(Playlist.owner == row.username)
+            .all()
+        ]
+        if owned:
+            session.query(PlaylistTrack).filter(
+                PlaylistTrack.playlist_id.in_(owned)
+            ).delete(synchronize_session=False)
+            session.query(Playlist).filter(Playlist.id.in_(owned)).delete(
+                synchronize_session=False
+            )
+        # Tokens for a deleted username fail validation at the user lookup,
+        # so no separate denylist write is needed here.
+        session.delete(row)
+        return {"ok": True}
+
+
 # ------------------------------------------------------------- health/meta
 
 
@@ -175,7 +337,7 @@ def health():
 
 
 @app.post("/api/scan")
-def do_scan(user: str = Depends(verify)):
+def do_scan(user: str = Depends(verify_admin)):
     if not MUSIC_DIR or not os.path.isdir(MUSIC_DIR):
         raise HTTPException(status_code=400, detail=f"MUSIC_DIR not found: {MUSIC_DIR!r}")
     started = scan_library(MUSIC_DIR)

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -43,6 +44,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final playlistsAsync = ref.watch(playlistsProvider);
     final autoPlaylists = ref.watch(autoDownloadPlaylistsProvider);
     final autoService = ref.watch(autoDownloadServiceProvider);
+    final isAdmin = ref.watch(isAdminProvider);
     final short = isShortLandscape(context);
 
     return SingleChildScrollView(
@@ -484,12 +486,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       style: AppTypography.body(color: colors.textPrimary)),
                   const SizedBox(height: 4),
                   Text(
+                    connected ? 'Role: ${session.account.role}' : 'Role: demo',
+                    style: AppTypography.caption(
+                        color: isAdmin ? accent : colors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
                     connected
                         ? 'Backend: ${session.api.base}'
                         : 'Mode: demo / mock data',
                     style: AppTypography.caption(
                         color: connected ? colors.green : colors.yellow),
                   ),
+                  if (isAdmin) ...[
+                    const SizedBox(height: 12),
+                    PixelButton.label(
+                      label: 'MANAGE USERS',
+                      color: colors.cardElevated,
+                      borderColor: accent,
+                      textColor: accent,
+                      onTap: () => context.go('/users'),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [

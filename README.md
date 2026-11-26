@@ -12,8 +12,10 @@ no cloud account, no transcoding, no subscription.
   queries like `midn` or `ght cit` work.
 - **Efficient sync** — monotonic library revision + `ETag` / `304` responses.
 - **Range streaming** with seeking, `HEAD` support and safe mid-stream disconnects.
-- **Auth** — HMAC-signed tokens, constant-time comparison, login throttling and
-  per-token revocation. Media endpoints also accept `?token=` for browsers.
+- **Multi-user accounts** — salted PBKDF2 passwords, HMAC-signed tokens, login
+  throttling, admin/listener roles, per-token and per-user revocation. An admin
+  manages accounts from the phone; playlists stay private to each account.
+  Media endpoints also accept `?token=` for browsers.
 - **Pixel-style Flutter client** — responsive web/Android/desktop UI, ranked
   search, genres, random tracks, playlists, shuffle/repeat, and a queue-first
   Now Playing screen with a live spectrum monitor and time widgets.
@@ -119,6 +121,17 @@ private VPN on the open internet. Streaming still needs the PC online, a
 decent upload speed, and no transcoding (the phone must decode the file type).
 A public URL will be scanned by bots; the API still requires a login, so keep
 the `.env` password strong.
+
+### Give a friend access
+
+1. On your phone, sign in as the admin and open **Settings → MANAGE USERS**.
+2. Tap **ADD USER**, pick a username and password, leave the role as LISTENER.
+3. Send them the APK, the Server URL above, and those credentials.
+4. Their playlists and offline downloads stay separate from yours.
+
+Use **RESET PASSWORD**, **DISABLE**, **REVOKE** and **DELETE** on the same
+screen to manage the account later. The first admin from `.env` cannot be
+deleted, and the server always keeps at least one active admin.
 
 ## Configuration
 

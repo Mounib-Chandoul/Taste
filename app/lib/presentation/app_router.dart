@@ -8,6 +8,7 @@ import 'screens/artist/artist_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/detail/collection_detail_screen.dart';
 import 'screens/now_playing/now_playing_screen.dart';
+import 'screens/settings/users_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'shell/app_shell.dart';
 
@@ -29,6 +30,10 @@ GoRouter createAppRouter() {
       GoRoute(
         path: '/',
         builder: (context, state) => const AppShell(),
+      ),
+      GoRoute(
+        path: '/users',
+        builder: (context, state) => const UsersScreen(),
       ),
       GoRoute(
         path: '/now-playing',
@@ -59,8 +64,8 @@ GoRouter createAppRouter() {
           final id = state.pathParameters['id']!;
           return Consumer(
             builder: (context, ref, _) {
-              final playlists =
-                  ref.watch(playlistsProvider).asData?.value ?? const <Playlist>[];
+              final playlists = ref.watch(playlistsProvider).asData?.value ??
+                  const <Playlist>[];
               final playlist = playlists.firstWhere(
                 (p) => p.id == id,
                 orElse: () => Playlist(

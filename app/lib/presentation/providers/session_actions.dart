@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +11,15 @@ import 'app_providers.dart';
 const _serverKey = 'pixel_server';
 const _tokenKey = 'pixel_token';
 const _usernameKey = 'pixel_username';
+const _accountKey = 'pixel_account';
+
+ServerAccount _fallbackAccount(String username) => ServerAccount(
+      id: 0,
+      username: username,
+      role: 'user',
+      isAdmin: false,
+      active: true,
+    );
 
 String? _etagFrom(Map<String, dynamic>? library) {
   final version = library?['version'];
@@ -22,6 +33,7 @@ Future<void> _clearPrefs() async {
     await prefs.remove(_serverKey);
     await prefs.remove(_tokenKey);
     await prefs.remove(_usernameKey);
+    await prefs.remove(_accountKey);
   } catch (_) {}
 }
 
@@ -38,6 +50,7 @@ BackendSession _installSession(
   WidgetRef ref, {
   required ServerApi api,
   required String username,
+  required ServerAccount account,
   required Map<String, dynamic> library,
   required List<Map<String, dynamic>> playlists,
 }) {
@@ -52,6 +65,7 @@ BackendSession _installSession(
     api: api,
     repository: repository,
     username: username,
+    account: account,
   );
   ref.read(backendSessionProvider.notifier).state = session;
   ref.read(pixelUsernameProvider.notifier).state = username;
@@ -65,6 +79,7 @@ Future<BackendSession> saveSession(
   WidgetRef ref, {
   required ServerApi api,
   required String username,
+  required ServerAccount account,
   required Map<String, dynamic> library,
   required List<Map<String, dynamic>> playlists,
 }) async {
@@ -72,6 +87,7 @@ Future<BackendSession> saveSession(
     ref,
     api: api,
     username: username,
+    account: account,
     library: library,
     playlists: playlists,
   );
@@ -80,6 +96,7 @@ Future<BackendSession> saveSession(
     await prefs.setString(_serverKey, api.base);
     await prefs.setString(_tokenKey, api.token ?? '');
     await prefs.setString(_usernameKey, username);
+    await prefs.setString(_accountKey, jsonEncode(account.toJson()));
   } catch (_) {}
   try {
     await ref.read(libraryStoreProvider).saveLibrary(library);
@@ -96,6 +113,16 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
   final username = prefs.getString(_usernameKey) ?? 'listener';
   if (server == null || server.isEmpty || token == null || token.isEmpty) {
     return null;
+  }
+
+  var storedAccount = _fallbackAccount(username);
+  final rawAccount = prefs.getString(_accountKey);
+  if (rawAccount != null && rawAccount.isNotEmpty) {
+    try {
+      storedAccount = ServerAccount.fromJson(
+        jsonDecode(rawAccount) as Map<String, dynamic>,
+      );
+    } catch (_) {}
   }
 
   final api = ServerApi(server)..token = token;
@@ -115,11 +142,20 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
     try {
       playlists = await api.playlists();
     } catch (_) {}
+
+    // Refresh the role in case an admin changed it while we were away.
+    var account = storedAccount;
+    try {
+      account = await api.me();
+      await prefs.setString(_accountKey, jsonEncode(account.toJson()));
+    } catch (_) {}
+
     await store.saveLibrary(library);
     return _installSession(
       ref,
       api: api,
       username: username,
+      account: account,
       library: library,
       playlists: playlists,
     );
@@ -133,6 +169,7 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
       ref,
       api: api,
       username: username,
+      account: storedAccount,
       library: cached,
       playlists: const [],
     );

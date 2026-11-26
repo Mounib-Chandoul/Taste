@@ -25,7 +25,9 @@ talks to the FastAPI backend over your LAN and caches the library locally.
 - Full-file offline downloads on Android; offline copies take priority over network.
 - Wi-Fi-only auto-download: pick playlists in Settings or on a playlist page;
   new tracks are cached automatically when the app opens on Wi-Fi.
-- Session restore, 401 handling and logout. Blank Server field = demo/mock mode.
+- Multi-user accounts: a server admin can add listeners/admins, reset passwords,
+  disable accounts, revoke sessions and delete users from the phone. Everyone
+  gets their own playlists. Blank Server field = demo/mock mode.
 
 ## Setup
 
@@ -60,6 +62,10 @@ enables cleartext traffic and the required foreground-service permissions.
 - The sleep timer stores its deadline in SharedPreferences; a native
   `AlarmManager` alarm restores after boot and pauses media via a media key at
   the deadline. Exact alarms fall back to inexact when permission is unavailable.
+- Accounts are server-side. The admin account comes from `server/.env`; all
+  others are created in **Settings → MANAGE USERS**, which is only visible to
+  admins. The role is re-read from the server on every app start; a disabled
+  account or revoked session sends the user back to login on the next request.
 
 ## Checks
 

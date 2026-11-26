@@ -3,6 +3,51 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+/// Public account information returned by /api/login, /api/me and /api/users.
+class ServerAccount {
+  const ServerAccount({
+    required this.id,
+    required this.username,
+    required this.role,
+    required this.isAdmin,
+    required this.active,
+    this.createdAt,
+    this.lastLoginAt,
+  });
+
+  factory ServerAccount.fromJson(Map<String, dynamic> json) {
+    final role = (json['role'] as String?) ?? 'user';
+    final isAdmin = json['is_admin'] as bool? ?? role == 'admin';
+    return ServerAccount(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      username: (json['username'] as String?) ?? '',
+      role: role,
+      isAdmin: isAdmin,
+      active: json['active'] as bool? ?? true,
+      createdAt: (json['created_at'] as num?)?.toDouble(),
+      lastLoginAt: (json['last_login_at'] as num?)?.toDouble(),
+    );
+  }
+
+  final int id;
+  final String username;
+  final String role;
+  final bool isAdmin;
+  final bool active;
+  final double? createdAt;
+  final double? lastLoginAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'username': username,
+        'role': role,
+        'is_admin': isAdmin,
+        'active': active,
+        'created_at': createdAt,
+        'last_login_at': lastLoginAt,
+      };
+}
+
 /// Thin HTTP client for the Music Lab server.
 class ServerApi {
   ServerApi(String rawUrl) {
@@ -19,6 +64,9 @@ class ServerApi {
 
   late final String base;
   String? token;
+
+  /// Account the current token belongs to (null until login/me succeeds).
+  ServerAccount? account;
 
   /// Called when any authenticated request returns 401, so the UI can drop
   /// the session and send the user back to login.
@@ -52,6 +100,10 @@ class ServerApi {
     final t = body["token"] as String?;
     if (t == null) throw ServerException("Server did not return a token");
     token = t;
+    final rawUser = body["user"];
+    account = rawUser is Map
+        ? ServerAccount.fromJson(rawUser.cast<String, dynamic>())
+        : ServerAccount.fromJson(body);
     return t;
   }
 
@@ -59,16 +111,106 @@ class ServerApi {
     final current = token;
     if (current == null || current.isEmpty) return;
     try {
-      await _client
-          .post(
-            _uri('/api/logout'),
-            headers: {'Authorization': 'Bearer $current'},
-          )
-          .timeout(_timeout);
+      await _client.post(
+        _uri('/api/logout'),
+        headers: {'Authorization': 'Bearer $current'},
+      ).timeout(_timeout);
     } catch (_) {
       // A revoked/expired token cannot be revoked again; local cleanup still
       // needs to happen, so callers should not fail on a network error here.
     }
+  }
+
+  // ---------------------------------------------------------------- users
+
+  /// Refreshes the signed-in account (also picks up role changes made by an admin).
+  Future<ServerAccount> me() async {
+    final resp =
+        await _client.get(_uri('/api/me'), headers: headers).timeout(_timeout);
+    _guard(resp);
+    account = ServerAccount.fromJson(_decode(resp));
+    return account!;
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    final resp = await _client
+        .post(
+          _uri('/api/me/password'),
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'current_password': current, 'new_password': next}),
+        )
+        .timeout(_timeout);
+    _guard(resp);
+  }
+
+  Future<List<ServerAccount>> users() async {
+    final resp = await _client
+        .get(_uri('/api/users'), headers: headers)
+        .timeout(_timeout);
+    _guard(resp);
+    final body = _decode(resp);
+    return ((body['users'] as List?) ?? [])
+        .whereType<Map>()
+        .map((u) => ServerAccount.fromJson(u.cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<ServerAccount> createUser({
+    required String username,
+    required String password,
+    required String role,
+  }) async {
+    final resp = await _client
+        .post(
+          _uri('/api/users'),
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'username': username,
+            'password': password,
+            'role': role,
+          }),
+        )
+        .timeout(_timeout);
+    _guard(resp);
+    return ServerAccount.fromJson(_decode(resp));
+  }
+
+  Future<ServerAccount> updateUser(
+    int id, {
+    String? role,
+    bool? active,
+    String? password,
+    bool revokeSessions = false,
+  }) async {
+    final payload = <String, dynamic>{
+      if (role != null) 'role': role,
+      if (active != null) 'active': active,
+      if (password != null) 'password': password,
+      'revoke_sessions': revokeSessions,
+    };
+    final resp = await _client
+        .patch(
+          _uri('/api/users/$id'),
+          headers: {...headers, 'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(_timeout);
+    _guard(resp);
+    return ServerAccount.fromJson(_decode(resp));
+  }
+
+  Future<void> revokeUserSessions(int id) async {
+    final resp = await _client
+        .post(_uri('/api/users/$id/revoke'), headers: headers)
+        .timeout(_timeout);
+    _guard(resp);
+  }
+
+  Future<void> deleteUser(int id) async {
+    final resp = await _client
+        .delete(_uri('/api/users/$id'), headers: headers)
+        .timeout(_timeout);
+    _guard(resp);
   }
 
   Future<Map<String, dynamic>> library() async {
@@ -170,8 +312,7 @@ class ServerApi {
         .timeout(_timeout);
     _guard(resp);
     final body = _decode(resp);
-    return ((body["playlists"] as List?) ?? [])
-        .cast<Map<String, dynamic>>();
+    return ((body["playlists"] as List?) ?? []).cast<Map<String, dynamic>>();
   }
 
   Future<Map<String, dynamic>> createPlaylist(String name) async {
@@ -272,13 +413,22 @@ class ServerApi {
     }
   }
 
+  String _detail(http.Response resp) {
+    try {
+      final decoded = jsonDecode(resp.body);
+      final detail = decoded is Map ? decoded['detail'] : null;
+      if (detail is String && detail.isNotEmpty) return detail;
+    } catch (_) {}
+    return "Server error (${resp.statusCode})";
+  }
+
   void _guard(http.Response resp) {
     if (resp.statusCode == 401) {
       onUnauthorized?.call();
       throw AuthException("Session expired");
     }
     if (resp.statusCode != 200) {
-      throw ServerException("Server error (${resp.statusCode})");
+      throw ServerException(_detail(resp));
     }
   }
 }

@@ -124,8 +124,15 @@ def init_db() -> None:
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tracks_uid ON tracks(uid)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tracks_genre ON tracks(genre)"))
 
+    # The users table is new; older installs that somehow already have it get
+    # the missing column added instead of failing on insert.
+    _add_column_if_missing("users", "token_epoch", "FLOAT DEFAULT 0")
+
     with session_scope() as session:
         if get_meta(session, LIBRARY_REVISION_KEY) == DEFAULT_REVISION:
             set_meta(session, LIBRARY_REVISION_KEY, DEFAULT_REVISION)
 
+    from .users import ensure_admin_exists
+
+    ensure_admin_exists()
     init_search(engine)

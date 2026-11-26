@@ -21,7 +21,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passCtrl = TextEditingController();
   final _userFocus = FocusNode();
   final _passFocus = FocusNode();
-  bool _signup = false;
   bool _loading = false;
   String? _error;
 
@@ -68,6 +67,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ref,
           api: api,
           username: user,
+          account: api.account ??
+              ServerAccount(
+                id: 0,
+                username: user,
+                role: 'user',
+                isAdmin: false,
+                active: true,
+              ),
           library: library,
           playlists: playlists,
         );
@@ -98,7 +105,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final mode = _signup ? 'signup' : 'login';
+    const mode = 'login';
     return Scaffold(
       body: GridBackground(
         child: SafeArea(
@@ -114,9 +121,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: AppTypography.prompt(color: colors.green)),
                     const SizedBox(height: 8),
                     Text(
-                      _signup
-                          ? 'demo profile — no data leaves this device.'
-                          : 'authenticate to stream your Music Lab library.',
+                      'authenticate to stream your Music Lab library.',
                       style: AppTypography.caption(),
                     ),
                     const SizedBox(height: 16),
@@ -180,7 +185,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 12),
                           _Field(
                             label: 'server (optional)',
-                            hint: '192.168.0.4:4533 or leave blank for demo',
+                            hint: 'https://your-server:4533 or blank for demo',
                             controller: _serverCtrl,
                             focusNode: _serverFocus,
                             icon: PhosphorIconsRegular.hardDrives,
@@ -190,16 +195,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           if (_error != null) ...[
                             const SizedBox(height: 10),
                             Text(_error!,
-                                style: AppTypography.caption(color: colors.red)),
+                                style:
+                                    AppTypography.caption(color: colors.red)),
                           ],
                           const SizedBox(height: 16),
                           Row(
                             children: [
                               Expanded(
                                 child: PixelButton.label(
-                                  label: _loading
-                                      ? '...'
-                                      : (_signup ? 'SIGN UP' : 'LOGIN'),
+                                  label: _loading ? '...' : 'LOGIN',
                                   color: colors.cardElevated,
                                   borderColor: colors.accent,
                                   textColor: colors.accent,
@@ -219,25 +223,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
-                          GestureDetector(
-                            onTap: _loading
-                                ? null
-                                : () => setState(() {
-                                      _signup = !_signup;
-                                      _error = null;
-                                    }),
-                            behavior: HitTestBehavior.opaque,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              child: Text(
-                                _signup
-                                    ? 'have an account? switch to login'
-                                    : 'new here? create an account',
-                                textAlign: TextAlign.center,
-                                style: AppTypography.caption(color: colors.cyan),
-                              ),
-                            ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'accounts are created by the server admin',
+                            textAlign: TextAlign.center,
+                            style: AppTypography.caption(color: colors.cyan),
                           ),
                           const SizedBox(height: 4),
                           GestureDetector(
@@ -272,7 +262,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Leave server blank for demo mode (mock data). Enter your Music Lab server address to sign in and stream from your real library.',
+                              'Leave server blank for demo mode (mock data). Enter your Music Lab address and the account your admin gave you. Ask the admin to create one from Settings → MANAGE USERS.',
                               style: AppTypography.caption(),
                             ),
                           ),
@@ -343,8 +333,7 @@ class _Field extends StatelessWidget {
                 children: [
                   Icon(icon,
                       size: 18,
-                      color:
-                          focused ? colors.accent : colors.textSecondary),
+                      color: focused ? colors.accent : colors.textSecondary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(

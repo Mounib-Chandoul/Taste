@@ -28,14 +28,28 @@ class BackendSession {
     required this.api,
     required this.repository,
     required this.username,
+    required this.account,
   });
   final ServerApi api;
   final BackendMusicRepository repository;
   final String username;
+  final ServerAccount account;
+
+  BackendSession copyWith({ServerAccount? account}) => BackendSession(
+        api: api,
+        repository: repository,
+        username: username,
+        account: account ?? this.account,
+      );
 }
 
 /// Real backend session (null = mock/offline demo mode).
 final backendSessionProvider = StateProvider<BackendSession?>((ref) => null);
+
+/// True only for an active admin account. Gates the user-management screen.
+final isAdminProvider = Provider<bool>((ref) {
+  return ref.watch(backendSessionProvider)?.account.isAdmin ?? false;
+});
 
 /// Platform cache for `/api/library` and the offline manifest.
 final libraryStoreProvider = Provider<Store>((ref) => createStore());

@@ -90,6 +90,23 @@ class Meta(Base):
     value = Column(String, nullable=False)
 
 
+class User(Base):
+    """An account that can sign in. Usernames are stored lower-cased."""
+
+    __tablename__ = "users"
+    __table_args__ = (Index("ix_users_username", "username", unique=True),)
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String, nullable=False)
+    password_hash = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="user")  # admin | user
+    active = Column(Integer, nullable=False, default=1)
+    # Tokens issued before this epoch (ms) are rejected ("revoke sessions").
+    token_epoch = Column(Float, nullable=False, default=0.0)
+    created_at = Column(Float, nullable=False, default=time.time)
+    last_login_at = Column(Float, nullable=True)
+
+
 class TokenDenylist(Base):
     """Hashed tokens revoked via /api/logout."""
 

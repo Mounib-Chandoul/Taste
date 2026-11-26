@@ -44,15 +44,26 @@ public-HTTPS option too.
 
 ## API contract
 
-Auth: `POST /api/login` `{username, password}` → `{token}`; send
+Auth: `POST /api/login` `{username, password}` → `{token, user}`; send
 `Authorization: Bearer <token>` on every other `/api` call. Media endpoints
 also accept `?token=<token>` for clients that cannot set headers.
+
+Accounts live in the SQLite database. Passwords are salted PBKDF2 hashes. The
+`ADMIN_USER`/`ADMIN_PASSWORD` pair in `.env` is only the bootstrap admin; add
+and manage everyone else from the app's **Settings → MANAGE USERS** (admin only)
+or the `/api/users` endpoints below. A disabled account cannot log in and its
+existing tokens stop working immediately. Playlists stay private to their owner.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Liveness probe (no auth) |
 | POST | `/api/login` · `/api/logout` | Session |
-| POST | `/api/scan` | Rescan (incremental, locked) |
+| GET | `/api/me` | Signed-in account |
+| POST | `/api/me/password` | Change own password |
+| GET · POST | `/api/users` | List / create accounts (admin) |
+| PATCH · DELETE | `/api/users/{id}` | Role, active, password, delete (admin) |
+| POST | `/api/users/{id}/revoke` | Revoke all sessions (admin) |
+| POST | `/api/scan` | Rescan (admin, incremental, locked) |
 | GET | `/api/status` | Counts, version, search engine, scanning flag |
 | GET | `/api/library` | Full dump; supports `If-None-Match` → `304` |
 | GET | `/api/search?q=&limit=` | Ranked substring search (tracks/albums/artists) |
@@ -74,7 +85,9 @@ never transcodes — clients must decode the original format.
 - **Stable `uid`** — clients can cache against it across a full rescan.
 - **Monotonic `library_revision`** — robust ETag; unchanged libraries answer 304.
 - **FTS5 trigram search** — accent-insensitive partial-word matching with weighted BM25 ranking and graceful fallbacks.
-- **Auth** — HMAC-signed tokens, constant-time comparison, login throttling, per-token revocation.
+- **Auth** — salted PBKDF2 password hashes, HMAC-signed tokens, constant-time
+  comparison, login throttling, per-token and per-user revocation, role checks
+  on admin endpoints, protection against removing the last active admin.
 - **Range streaming** — suffix/open-ended ranges, `416` for invalid input, `HEAD` support, safe mid-stream disconnects.
 - **Additive migrations** — `init_db()` upgrades older databases in place without data loss.
 
@@ -85,8 +98,10 @@ never transcodes — clients must decode the original format.
 - `app/scanner.py` — read-only library scan, tags, cover extraction
 - `app/search.py` — FTS index + ranking
 - `app/auth.py` — login, tokens, throttling, revocation
+- `app/users.py` — password hashing, bootstrap admin, account DTOs
 - `app/main.py` — endpoints
 - `test_backend.py` — 37 isolated API checks (real tagged MP3 fixtures)
+- `test_users.py` — 35 isolated multi-user / admin checks
 - `test_migration.py` — 12 checks that an old v1 database upgrades in place
 - `smoke_test.py` — legacy live-server check (hardcoded credentials/port)
 - `data/` — database, cover cache, token secret (auto-created)
@@ -96,5 +111,6 @@ To run the isolated suites (no network, no real library touched):
 ```powershell
 pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe test_backend.py
+.\.venv\Scripts\python.exe test_users.py
 .\.venv\Scripts\python.exe test_migration.py
 ```
