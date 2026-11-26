@@ -8,7 +8,6 @@ import '../../../core/core.dart';
 import '../../../data/models/models.dart';
 import '../../app_router.dart';
 import '../../providers/app_providers.dart';
-import '../../providers/session_actions.dart';
 import 'social_widgets.dart';
 
 /// The fifth tab: friends, channels, DMs and song recommendations.

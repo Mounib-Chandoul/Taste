@@ -17,23 +17,12 @@ import 'screens/social/qr_friend_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'shell/app_shell.dart';
 
-/// The router cannot watch Riverpod directly, so PixelApp mirrors
-/// `pixelAuthProvider` into this notifier to drive the auth redirect.
-final routerAuth = ValueNotifier<bool>(false);
-
 /// Single router instance so session helpers can navigate on 401/logout.
 final appRouter = createAppRouter();
 
 GoRouter createAppRouter() {
   return GoRouter(
     initialLocation: '/splash',
-    refreshListenable: routerAuth,
-    redirect: (context, state) {
-      final path = state.matchedLocation;
-      if (path == '/splash' || path == '/login') return null;
-      if (!routerAuth.value) return '/login';
-      return null;
-    },
     routes: [
       GoRoute(
         path: '/splash',
