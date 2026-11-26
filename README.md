@@ -39,12 +39,16 @@ no cloud account, no transcoding, no subscription.
 
 ```
 music-lab/
-├── server/   FastAPI + SQLite API, scanner, search index, tests
-└── app/      Flutter client (lib/main.dart → Pixel UI)
+├── server/   FastAPI + SQLite API, scanner, portal API, tests
+├── app/      Flutter client (lib/main.dart → Pixel UI)
+├── site/     Angular install website (code gate + two download paths)
+├── kit/      Self-host setup guide + one-click server launchers
+└── scripts/  build_kit.py (packages the self-host ZIP)
 ```
 
 Key docs: [server setup](server/README.md),
 [music folders & tagging](server/MUSIC_SETUP.md),
+[install portal + invite codes](server/PORTAL.md),
 [Flutter app](app/README.md).
 
 ## Quick start
@@ -133,6 +137,29 @@ Use **RESET PASSWORD**, **DISABLE**, **REVOKE** and **DELETE** on the same
 screen to manage the account later. The first admin from `.env` cannot be
 deleted, and the server always keeps at least one active admin.
 
+### Two APKs, one codebase
+
+Both builds come from the same Flutter source and share a package id, so
+installing one replaces the other. A compile-time flag changes only where the
+app points on first launch; the Server field stays editable in both.
+
+| Build | Command | Starts with | Download |
+|---|---|---|---|
+| Hosted | `flutter build apk --release --dart-define=APP_MODE=hosted` | `https://mounib.taild65d23.ts.net` prefilled | `MusicLab.apk` |
+| Self-hosted | `flutter build apk --release --dart-define=APP_MODE=selfhosted` | blank (enter your own PC address) | `MusicLab-SelfHosted.apk` |
+
+Self-hosters also get `MusicLab-SelfHosted-Kit.zip`: the APK, the FastAPI
+server, a `start-server.bat` / `.sh` launcher, `.env.example` and a
+plain-English setup guide. Build it with
+`python scripts/build_kit.py` after copying in the new APK.
+
+### Install website
+
+The same server serves an Angular site at `/` (API stays on the same origin).
+Visitors enter an invite code to unlock the downloads; nothing is served
+without a valid, short-lived grant. See [server/PORTAL.md](server/PORTAL.md)
+for code creation, publishing a release, and the admin endpoints.
+
 ## Configuration
 
 All server settings come from `server/.env` (see `.env.example`):
@@ -145,7 +172,11 @@ All server settings come from `server/.env` (see `.env.example`):
 | `SCAN_ON_START` | Auto-scan on startup (default 1) |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | Login throttle |
 | `DATA_DIR` | Database and cover cache location |
-| `WEB_DIR` | Optional Flutter web build served from the same port |
+| `WEB_DIR` | Optional Flutter web build served from `/player` |
+| `PORTAL_WEB_DIR` | Built Angular site served at `/` |
+| `PORTAL_APK_PATH` / `PORTAL_SELFHOST_APK_PATH` / `PORTAL_KIT_ZIP_PATH` | Downloadable artifacts |
+| `PORTAL_GITHUB_URL` | Source link shown to self-hosters |
+| `MEDIA_TOKEN_TTL_DAYS` | Lifetime of scoped media-URL tokens (default 7) |
 
 Your real `.env`, database, cover cache and token secret are git-ignored.
 

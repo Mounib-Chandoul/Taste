@@ -26,6 +26,7 @@ dependencies:
   permission_handler: ^11.4.0
   # Home/Settings quick links (GitHub profile, Discord tag clipboard helper).
   url_launcher: ^6.3.2
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,6 +13,46 @@ const _serverKey = 'pixel_server';
 const _tokenKey = 'pixel_token';
 const _usernameKey = 'pixel_username';
 const _accountKey = 'pixel_account';
+
+/// The bearer token lives in the Android Keystore / iOS Keychain, never in a
+/// plain SharedPreferences XML file. Desktop/web fall back to the plugin's
+/// platform implementation; all failures degrade to a signed-out session.
+const _secureStorage = FlutterSecureStorage(
+  // v11 defaults to AES-GCM + RSA key wrapping in the Android keystore.
+  aOptions: AndroidOptions(),
+  iOptions: IOSOptions(
+    accessibility: KeychainAccessibility.first_unlock_this_device,
+  ),
+);
+
+Future<String?> _readToken() async {
+  try {
+    final secure = await _secureStorage.read(key: _tokenKey);
+    if (secure != null && secure.isNotEmpty) return secure;
+    // One-time migration from the old plain-text preference.
+    final prefs = await SharedPreferences.getInstance();
+    final legacy = prefs.getString(_tokenKey);
+    if (legacy != null && legacy.isNotEmpty) {
+      await _secureStorage.write(key: _tokenKey, value: legacy);
+      await prefs.remove(_tokenKey);
+      return legacy;
+    }
+  } catch (_) {}
+  return null;
+}
+
+Future<void> _writeToken(String token) async {
+  if (token.isEmpty) return;
+  try {
+    await _secureStorage.write(key: _tokenKey, value: token);
+  } catch (_) {}
+}
+
+Future<void> _deleteToken() async {
+  try {
+    await _secureStorage.delete(key: _tokenKey);
+  } catch (_) {}
+}
 
 ServerAccount _fallbackAccount(String username) => ServerAccount(
       id: 0,
@@ -28,10 +69,11 @@ String? _etagFrom(Map<String, dynamic>? library) {
 }
 
 Future<void> _clearPrefs() async {
+  await _deleteToken();
   try {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_serverKey);
-    await prefs.remove(_tokenKey);
+    await prefs.remove(_tokenKey); // legacy location, if still present
     await prefs.remove(_usernameKey);
     await prefs.remove(_accountKey);
   } catch (_) {}
@@ -94,7 +136,7 @@ Future<BackendSession> saveSession(
   try {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_serverKey, api.base);
-    await prefs.setString(_tokenKey, api.token ?? '');
+    await _writeToken(api.token ?? '');
     await prefs.setString(_usernameKey, username);
     await prefs.setString(_accountKey, jsonEncode(account.toJson()));
   } catch (_) {}
@@ -109,7 +151,7 @@ Future<BackendSession> saveSession(
 Future<BackendSession?> restoreSession(WidgetRef ref) async {
   final prefs = await SharedPreferences.getInstance();
   final server = prefs.getString(_serverKey);
-  final token = prefs.getString(_tokenKey);
+  final token = await _readToken();
   final username = prefs.getString(_usernameKey) ?? 'listener';
   if (server == null || server.isEmpty || token == null || token.isEmpty) {
     return null;
@@ -149,6 +191,8 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
       account = await api.me();
       await prefs.setString(_accountKey, jsonEncode(account.toJson()));
     } catch (_) {}
+    // Player/cover URLs need a fresh scoped token after every app start.
+    await api.ensureMediaToken();
 
     await store.saveLibrary(library);
     return _installSession(

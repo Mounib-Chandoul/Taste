@@ -65,6 +65,11 @@ class ServerApi {
   late final String base;
   String? token;
 
+  /// Short-lived, media-only token used in player/cover URLs. Full account
+  /// tokens must never appear in query strings (they end up in HTTP logs).
+  String? mediaToken;
+  int? _mediaTokenExpiresAt;
+
   /// Account the current token belongs to (null until login/me succeeds).
   ServerAccount? account;
 
@@ -104,7 +109,37 @@ class ServerApi {
     account = rawUser is Map
         ? ServerAccount.fromJson(rawUser.cast<String, dynamic>())
         : ServerAccount.fromJson(body);
+    await refreshMediaToken();
     return t;
+  }
+
+  /// Fetches a scoped token for stream/download/cover URLs. Old servers without
+  /// this endpoint simply fall back to the full token in those URLs.
+  Future<void> refreshMediaToken() async {
+    final resp = await _client
+        .get(_uri('/api/media-token'), headers: headers)
+        .timeout(_timeout);
+    if (resp.statusCode != 200) return;
+    final body = _decode(resp);
+    final issued = body['token'] as String?;
+    if (issued == null || issued.isEmpty) return;
+    mediaToken = issued;
+    final ttl = (body['expires_in'] as num?)?.toInt() ?? 7 * 86400;
+    _mediaTokenExpiresAt = DateTime.now().millisecondsSinceEpoch + ttl * 1000;
+  }
+
+  Future<void> ensureMediaToken() async {
+    final expiry = _mediaTokenExpiresAt;
+    if (mediaToken != null &&
+        expiry != null &&
+        DateTime.now().millisecondsSinceEpoch < expiry - 60000) {
+      return;
+    }
+    try {
+      await refreshMediaToken();
+    } catch (_) {
+      // Offline or older server; URLs keep working with the account token.
+    }
   }
 
   Future<void> logout() async {
@@ -141,6 +176,16 @@ class ServerApi {
         )
         .timeout(_timeout);
     _guard(resp);
+    // Changing a password revokes older sessions; adopt the fresh ones.
+    final body = _decode(resp);
+    final fresh = body['token'] as String?;
+    if (fresh != null && fresh.isNotEmpty) token = fresh;
+    final issued = body['media_token'] as String?;
+    if (issued != null && issued.isNotEmpty) {
+      mediaToken = issued;
+      final ttl = (body['media_expires_in'] as num?)?.toInt() ?? 7 * 86400;
+      _mediaTokenExpiresAt = DateTime.now().millisecondsSinceEpoch + ttl * 1000;
+    }
   }
 
   Future<List<ServerAccount>> users() async {
@@ -383,18 +428,18 @@ class ServerApi {
   String downloadUrl(int trackId) => "$base/api/download/$trackId";
   Uri coverUri(int albumId) => Uri.parse("$base/api/cover/$albumId");
 
-  /// Token-bearing URLs are used by media players (just_audio, system
+  /// Scoped, short-lived tokens are used by media players (just_audio, system
   /// notifications, <img>) that cannot supply our Authorization header.
   String streamUrlWithToken(int trackId) {
     final url = streamUrl(trackId);
-    final t = token;
+    final t = mediaToken ?? token;
     if (t == null || t.isEmpty) return url;
     return '$url?token=${Uri.encodeComponent(t)}';
   }
 
   Uri coverUriWithToken(int albumId) {
     final uri = coverUri(albumId);
-    final t = token;
+    final t = mediaToken ?? token;
     if (t == null || t.isEmpty) return uri;
     return uri.replace(
       queryParameters: {...uri.queryParameters, 'token': t},

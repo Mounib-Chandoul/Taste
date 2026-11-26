@@ -1,0 +1,5 @@
+{
+  "/api": { "target": "http://localhost:4533", "secure": false },
+  "/portal": { "target": "http://localhost:4533", "secure": false },
+  "/health": { "target": "http://localhost:4533", "secure": false }
+}

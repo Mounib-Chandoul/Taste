@@ -35,6 +35,13 @@ app.*.map.json
 Thumbs.db
 desktop.ini
 
+# Angular install portal
+site/node_modules/
+site/dist/
+site/.angular/
+server/portal/downloads/*.apk
+server/portal/downloads/*.zip
+
 # Local toolchains, logs
 oracleJdk-27/
 .gradle/

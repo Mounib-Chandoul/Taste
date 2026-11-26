@@ -1,13 +1,20 @@
-"""Account auth: hashed passwords, HMAC-signed tokens, throttled login, revocation.
+"""Account auth: hashed passwords, scoped HMAC tokens, throttling, revocation.
 
-Token format is ``username.exp.sig`` (legacy) or ``username.exp.issued.sig``.
-The signature covers every part before it. Legacy tokens keep working after an
-upgrade, but cannot use per-user "revoke all sessions" until the user logs in
-again and receives an issued-at claim.
+Token formats (the signature always covers everything before the last dot):
+
+* ``v2.<b64 username>.<expiry>.<issued-ms>.<sig>`` — current account token.
+* ``m.<b64 username>.<expiry>.<issued-ms>.<sig>`` — media-only token, accepted
+  only by ``verify_flexible`` (stream/download/cover) and short-lived.
+* ``<username>.<expiry>.<sig>`` / ``<username>.<expiry>.<issued>.<sig>`` —
+  legacy tokens, still accepted so existing app installs keep working.
+
+Usernames are base64url-encoded in new tokens because user names may legally
+contain a dot, which would otherwise break a dot-delimited token.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import threading
@@ -18,66 +25,114 @@ from typing import Any
 from fastapi import Header, HTTPException, Request
 from sqlalchemy import text
 
-from .config import LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS, TOKEN_TTL_DAYS, get_secret
+from .config import (
+    LOGIN_MAX_ATTEMPTS,
+    LOGIN_WINDOW_SECONDS,
+    MEDIA_TOKEN_TTL_DAYS,
+    TOKEN_TTL_DAYS,
+    get_secret,
+)
 from .db import session_scope
 from .users import get_user, user_dto, verify_password
 
 _TOKEN_TTL = TOKEN_TTL_DAYS * 24 * 3600
+_MEDIA_TTL = MEDIA_TOKEN_TTL_DAYS * 24 * 3600
+
+# A well-formed hash for a password nobody knows. Verifying it costs the same
+# as a real user lookup, so unknown usernames cannot be detected by timing.
+_DUMMY_HASH = (
+    "pbkdf2_sha256$180000$00000000000000000000000000000000$"
+    "0000000000000000000000000000000000000000000000000000000000000000"
+)
 
 _login_lock = threading.Lock()
 _failures: dict[str, list[float]] = defaultdict(list)
 
 
-def _throttled(client_ip: str) -> bool:
+def _throttled(key: str, limit: int) -> bool:
     now = time.time()
     with _login_lock:
-        attempts = [t for t in _failures[client_ip] if now - t < LOGIN_WINDOW_SECONDS]
-        _failures[client_ip] = attempts
-        return len(attempts) >= LOGIN_MAX_ATTEMPTS
+        attempts = [
+            t for t in _failures[key] if now - t < LOGIN_WINDOW_SECONDS
+        ]
+        _failures[key] = attempts
+        return len(attempts) >= limit
 
 
-def _record_failure(client_ip: str) -> None:
+def _record_failure(ip: str, username: str) -> None:
+    now = time.time()
     with _login_lock:
-        _failures[client_ip].append(time.time())
+        _failures[f"ip:{ip}"].append(now)
+        _failures[f"user:{username}"].append(now)
 
 
-def _clear_failures(client_ip: str) -> None:
+def _clear_failures(ip: str, username: str) -> None:
     with _login_lock:
-        _failures.pop(client_ip, None)
+        _failures.pop(f"ip:{ip}", None)
+        _failures.pop(f"user:{username}", None)
 
 
 def _sign(payload: str) -> str:
     return hmac.new(get_secret(), payload.encode(), hashlib.sha256).hexdigest()
 
 
+def _encode_username(username: str) -> str:
+    return base64.urlsafe_b64encode(username.encode()).decode().rstrip("=")
+
+
+def _decode_username(encoded: str) -> str:
+    padded = encoded + "=" * (-len(encoded) % 4)
+    return base64.urlsafe_b64decode(padded).decode()
+
+
+def issue_token(username: str, issued_ms: int | None = None) -> str:
+    """Mint a full account token (used by login and password changes)."""
+    issued = str(issued_ms if issued_ms is not None else int(time.time() * 1000))
+    exp = str(int(time.time()) + _TOKEN_TTL)
+    encoded = _encode_username(username)
+    return f"v2.{encoded}.{exp}.{issued}.{_sign(f'v2:{encoded}:{exp}:{issued}')}"
+
+
+def issue_media_token(
+    username: str, issued_ms: int | None = None
+) -> tuple[str, int]:
+    """Mint a short-lived token that can only fetch media, never call APIs."""
+    issued = str(issued_ms if issued_ms is not None else int(time.time() * 1000))
+    exp = str(int(time.time()) + _MEDIA_TTL)
+    encoded = _encode_username(username)
+    token = f"m.{encoded}.{exp}.{issued}.{_sign(f'm:{encoded}:{exp}:{issued}')}"
+    return token, _MEDIA_TTL
+
+
 def login(username: str, password: str, client_ip: str = "") -> dict[str, Any]:
-    if _throttled(client_ip):
+    name = str(username or "").strip().lower()
+    ip = client_ip or "unknown"
+    # Per-IP catches spray; per-username catches a distributed attack on one
+    # account even when every request arrives through the same proxy IP.
+    if _throttled(f"ip:{ip}", LOGIN_MAX_ATTEMPTS * 3) or _throttled(
+        f"user:{name}", LOGIN_MAX_ATTEMPTS
+    ):
         raise HTTPException(
             status_code=429, detail="Too many failed logins, try again shortly"
         )
 
-    name = str(username or "").strip().lower()
     with session_scope() as session:
         user = get_user(session, name)
-        ok = (
-            user is not None
-            and bool(user.active)
-            and verify_password(password, user.password_hash)
-        )
-        if not ok:
-            _record_failure(client_ip)
+        usable = user is not None and bool(user.active)
+        stored = user.password_hash if usable else _DUMMY_HASH
+        password_ok = verify_password(password, stored)
+        if not usable or not password_ok:
+            _record_failure(ip, name)
             raise HTTPException(status_code=401, detail="Wrong username or password")
-        _clear_failures(client_ip)
         user.last_login_at = time.time()
         account = user_dto(user)
 
-    # Millisecond precision so "revoke all sessions" cannot reject a token
-    # issued a moment later within the same second.
-    issued = str(int(time.time() * 1000))
-    exp = str(int(time.time()) + _TOKEN_TTL)
-    signature = _sign(f"{name}:{exp}:{issued}")
+    token = issue_token(name)
+    media_token, media_ttl = issue_media_token(name)
     return {
-        "token": f"{name}.{exp}.{issued}.{signature}",
+        "token": token,
+        "media_token": media_token,
+        "media_expires_in": media_ttl,
         "expires_in_days": TOKEN_TTL_DAYS,
         "username": name,
         "role": account["role"],
@@ -102,6 +157,11 @@ def _is_revoked(token: str) -> bool:
 def revoke(token: str) -> None:
     """Blacklist a single token (used by /api/logout)."""
     with session_scope() as session:
+        # Expired entries can never be checked again; keep the table small.
+        session.execute(
+            text("DELETE FROM token_denylist WHERE created_at < :cutoff"),
+            {"cutoff": time.time() - _TOKEN_TTL},
+        )
         session.execute(
             text(
                 "INSERT OR IGNORE INTO token_denylist(token_hash, created_at) "
@@ -116,12 +176,27 @@ def revoke_sessions(username: str) -> None:
     with session_scope() as session:
         user = get_user(session, username)
         if user is not None:
-            user.token_epoch = time.time()
+            user.token_epoch = time.time() * 1000
 
 
-def _validate_token(token: str) -> str:
+def _validate_token(token: str, allow_media: bool = False) -> str:
     parts = token.split(".")
-    if len(parts) == 4:
+    issued: str | None
+    scoped = False
+
+    if parts and parts[0] in {"v2", "m"}:
+        if len(parts) != 5:
+            raise HTTPException(status_code=401, detail="Malformed token")
+        prefix, encoded, exp, issued, sig = parts
+        scoped = prefix == "m"
+        if scoped and not allow_media:
+            raise HTTPException(status_code=401, detail="Invalid token scope")
+        try:
+            username = _decode_username(encoded)
+        except (ValueError, UnicodeDecodeError):
+            raise HTTPException(status_code=401, detail="Malformed token")
+        signed = f"{prefix}:{encoded}:{exp}:{issued}"
+    elif len(parts) == 4:
         username, exp, issued, sig = parts
         signed = f"{username}:{exp}:{issued}"
     elif len(parts) == 3:
@@ -133,6 +208,7 @@ def _validate_token(token: str) -> str:
 
     try:
         expiry = int(exp)
+        issued_at = int(issued) if issued is not None else None
     except (TypeError, ValueError):
         raise HTTPException(status_code=401, detail="Malformed token")
 
@@ -147,13 +223,8 @@ def _validate_token(token: str) -> str:
         user = get_user(session, username)
         if user is None or not user.active:
             raise HTTPException(status_code=401, detail="Account unavailable")
-        if issued is not None:
-            try:
-                issued_at = int(issued)
-            except (TypeError, ValueError):
-                raise HTTPException(status_code=401, detail="Malformed token")
-            if issued_at < user.token_epoch:
-                raise HTTPException(status_code=401, detail="Session revoked")
+        if issued_at is not None and issued_at < user.token_epoch:
+            raise HTTPException(status_code=401, detail="Session revoked")
     return username
 
 
@@ -167,7 +238,7 @@ def _extract_bearer(authorization: str | None) -> str:
 
 
 def verify(authorization: str | None = Header(default=None)) -> str:
-    """Bearer-token dependency. Returns the username or raises 401."""
+    """Bearer-token dependency for all account/API routes. Rejects media tokens."""
     return _validate_token(_extract_bearer(authorization))
 
 
@@ -184,8 +255,11 @@ def verify_admin(authorization: str | None = Header(default=None)) -> str:
 def verify_flexible(
     request: Request, authorization: str | None = Header(default=None)
 ) -> str:
-    """Bearer header or ?token=, for media fetched outside our HTTP stack
-    (lock-screen art, <audio> elements, native players)."""
+    """Bearer header or ?token= for native media players and lock-screen art.
+
+    Accepts both full account tokens (older clients) and short-lived media
+    tokens (new clients). Never usable on account or admin endpoints.
+    """
     token = request.query_params.get("token")
     if not token and authorization:
         token = _extract_bearer(authorization)
@@ -193,4 +267,4 @@ def verify_flexible(
         raise HTTPException(status_code=401, detail="Missing token")
     if token.lower().startswith("bearer "):
         token = token.split(" ", 1)[1].strip()
-    return _validate_token(token)
+    return _validate_token(token, allow_media=True)

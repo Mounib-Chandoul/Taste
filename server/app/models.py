@@ -107,6 +107,29 @@ class User(Base):
     last_login_at = Column(Float, nullable=True)
 
 
+class InviteCode(Base):
+    """A one-time or reusable code that unlocks the APK download page.
+
+    Only a SHA-256 fingerprint is stored; the readable code is shown once when
+    it is created and cannot be recovered from the database.
+    """
+
+    __tablename__ = "invite_codes"
+    __table_args__ = (Index("ix_invite_codes_hash", "code_hash", unique=True),)
+
+    id = Column(Integer, primary_key=True)
+    code_hash = Column(String, nullable=False)
+    label = Column(String, nullable=False, default="")
+    max_uses = Column(Integer, nullable=False, default=1)  # 0 = unlimited
+    uses = Column(Integer, nullable=False, default=0)
+    active = Column(Integer, nullable=False, default=1)
+    expires_at = Column(Float, nullable=True)
+    # Download grants issued before this epoch (ms) are rejected on revoke.
+    grant_epoch = Column(Float, nullable=False, default=0.0)
+    created_at = Column(Float, nullable=False, default=time.time)
+    last_used_at = Column(Float, nullable=True)
+
+
 class TokenDenylist(Base):
     """Hashed tokens revoked via /api/logout."""
 

@@ -77,10 +77,9 @@ class PlayerService extends ChangeNotifier {
         uri = Uri.file(localPath);
         headers = null;
       } else if (kIsWeb) {
-        // browsers can't attach custom headers to <audio> requests
-        final base = _app.api.streamUrl(t.id);
-        final token = _app.api.token ?? "";
-        uri = Uri.parse("$base?token=$token");
+        // Browsers can't attach custom headers to <audio> requests, so use a
+        // short-lived media-scoped token instead of the full account token.
+        uri = Uri.parse(_app.api.streamUrlWithToken(t.id));
         headers = null;
       } else {
         uri = Uri.parse(_app.api.streamUrl(t.id));
@@ -209,9 +208,8 @@ class PlayerService extends ChangeNotifier {
     if (params == null) return;
 
     final gains = (saved["gains"] as List?)?.cast<num>() ?? const [];
-    final n = gains.length < params.bands.length
-        ? gains.length
-        : params.bands.length;
+    final n =
+        gains.length < params.bands.length ? gains.length : params.bands.length;
     for (var i = 0; i < n; i++) {
       final g = gains[i].toDouble();
       if (g >= params.minDecibels && g <= params.maxDecibels) {

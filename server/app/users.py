@@ -38,12 +38,20 @@ def normalize_username(raw: str) -> str:
     return name
 
 
+_WEAK_PASSWORDS = {
+    "password", "password123", "12345678", "123456789", "qwertyui",
+    "admin123", "changeme", "musiclab", "letmein123", "iloveyou",
+}
+
+
 def validate_password(raw: str) -> str:
     password = str(raw or "")
-    if len(password) < 6 or len(password) > 200:
+    if len(password) < 8 or len(password) > 200:
         raise HTTPException(
-            status_code=400, detail="Password must be 6-200 characters"
+            status_code=400, detail="Password must be 8-200 characters"
         )
+    if password.strip().lower() in _WEAK_PASSWORDS:
+        raise HTTPException(status_code=400, detail="Password is too common")
     return password
 
 
@@ -150,7 +158,9 @@ def ensure_admin_exists() -> None:
             return
 
         if get_meta(session, _BOOTSTRAP_KEY, "") != marker:
+            # An explicit .env password change is also a recovery action.
             user.password_hash = hash_password(password)
+            user.active = 1
             set_meta(session, _BOOTSTRAP_KEY, marker)
-        user.role = "admin"
-        user.active = 1
+        # Otherwise leave role/active exactly as the admin set them in the app.
+        # Re-forcing them on every restart would undo a deliberate disabling.

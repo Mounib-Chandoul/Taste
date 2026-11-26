@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../api.dart';
+import '../../../build_config.dart';
 import '../../../core/core.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/session_actions.dart';
@@ -37,7 +38,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  final _serverCtrl = TextEditingController();
+  // Hosted builds arrive ready to connect to the owner's server; self-hosted
+  // builds start blank for the person's own PC address.
+  final _serverCtrl = TextEditingController(text: initialServerUrl);
 
   Future<void> _submit() async {
     final user = _userCtrl.text.trim();
@@ -184,8 +187,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           const SizedBox(height: 12),
                           _Field(
-                            label: 'server (optional)',
-                            hint: 'https://your-server:4533 or blank for demo',
+                            label: isHostedBuild ? 'server' : 'your server',
+                            hint: serverFieldHint,
                             controller: _serverCtrl,
                             focusNode: _serverFocus,
                             icon: PhosphorIconsRegular.hardDrives,

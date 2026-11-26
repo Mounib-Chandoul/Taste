@@ -16,19 +16,20 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
-from .auth import login as auth_login
+from .auth import issue_media_token, issue_token, login as auth_login
 from .auth import revoke, verify, verify_admin, verify_flexible
-from .config import MUSIC_DIR, SCAN_ON_START, WEB_DIR
+from .config import COVERS_DIR, MUSIC_DIR, PORTAL_WEB_DIR, SCAN_ON_START, WEB_DIR
 from .db import get_db, get_meta, init_db, session_scope
 from .models import Album, Playlist, PlaylistTrack, Track, User
+from .portal import router as portal_router
 from .scanner import ensure_cover_path, is_scanning, scan_library
+from .security import SecurityMiddleware
 from .search import fts_available, search_ids
 from .users import (
     active_admin_count,
@@ -68,16 +69,23 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Music Lab", version="0.2.0", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # phones on the LAN; auth is via bearer token
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["Content-Range", "ETag"],
-)
+app.add_middleware(SecurityMiddleware)
+app.include_router(portal_router)
 
 
 # ------------------------------------------------------------------ helpers
+
+
+def _within(path: str, root: str) -> bool:
+    """Defence in depth: never serve a file outside the expected directory."""
+    if not path or not root:
+        return False
+    try:
+        target = os.path.abspath(path)
+        base = os.path.abspath(root)
+        return os.path.commonpath([target, base]) == base
+    except (ValueError, OSError):
+        return False
 
 
 def _album_dto(album: Album) -> dict[str, Any]:
@@ -122,7 +130,7 @@ def _track_info(track_id: int) -> dict[str, Any]:
             "ext": track.ext,
             "mime": MIME.get(track.ext, "application/octet-stream"),
         }
-    if not os.path.isfile(info["path"]):
+    if not _within(info["path"], MUSIC_DIR) or not os.path.isfile(info["path"]):
         raise HTTPException(status_code=404, detail="Track file missing")
     return info
 
@@ -214,9 +222,28 @@ def change_own_password(body: PasswordChange, user: str = Depends(verify)):
         row = get_user(session, user)
         if row is None or not verify_password(body.current_password, row.password_hash):
             raise HTTPException(status_code=400, detail="Current password is incorrect")
+        now_ms = int(time.time() * 1000)
         row.password_hash = hash_password(validate_password(body.new_password))
+        # Password changes invalidate every other session, including media
+        # tokens issued before the change. A fresh token is returned so the
+        # current device stays signed in.
+        row.token_epoch = now_ms
         mark_bootstrap_password(session, row.username, body.new_password)
-        return {"ok": True}
+        fresh = issue_token(row.username, issued_ms=now_ms + 1)
+        media, media_ttl = issue_media_token(row.username, issued_ms=now_ms + 1)
+        return {
+            "ok": True,
+            "token": fresh,
+            "media_token": media,
+            "media_expires_in": media_ttl,
+        }
+
+
+@app.get("/api/media-token")
+def media_token(user: str = Depends(verify)):
+    """Short-lived token for media URLs, so full tokens never enter logs."""
+    token, ttl = issue_media_token(user)
+    return {"token": token, "expires_in": ttl}
 
 
 @app.get("/api/users")
@@ -347,14 +374,18 @@ def do_scan(user: str = Depends(verify_admin)):
 @app.get("/api/status")
 def status(user: str = Depends(verify)):
     with session_scope() as session:
-        return {
+        payload = {
             "scanning": is_scanning(),
             "tracks": session.query(Track).count(),
             "albums": session.query(Album).count(),
             "version": get_meta(session),
             "search_engine": "fts5-trigram" if fts_available() else "substring-fallback",
-            "music_dir": MUSIC_DIR,
         }
+        # The host filesystem path is useful to the owner, not to listeners.
+        account = get_user(session, user)
+        if account is not None and account.role == "admin":
+            payload["music_dir"] = MUSIC_DIR
+        return payload
 
 
 # ----------------------------------------------------------------- library
@@ -492,7 +523,7 @@ def cover(album_id: int, user: str = Depends(verify_flexible)):
         if album is None:
             raise HTTPException(status_code=404, detail="Album not found")
         path = ensure_cover_path(session, album)
-    if path and os.path.isfile(path):
+    if path and _within(path, COVERS_DIR) and os.path.isfile(path):
         media_type = mimetypes.guess_type(path)[0] or "image/jpeg"
         return FileResponse(
             path,
@@ -710,16 +741,62 @@ def reorder_playlist(playlist_id: int, body: PlaylistOrder, user: str = Depends(
 
 # ------------------------------------------------------------------- web UI
 
-# If a Flutter web build is present, serve it from the same origin as the API.
 _SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _WEB_CANDIDATES = [
     WEB_DIR,
     os.path.join(_SERVER_DIR, "web"),
     os.path.join(_SERVER_DIR, "..", "app", "build", "web"),
 ]
+# The Angular install portal owns the root URL (that is what friends need).
+# A Flutter web build, if present, stays reachable at /player.
 for _web_dir in _WEB_CANDIDATES:
     if _web_dir and os.path.isdir(_web_dir) and os.path.isfile(
         os.path.join(_web_dir, "index.html")
     ):
-        app.mount("/", StaticFiles(directory=_web_dir, html=True), name="web")
+        app.mount("/player", StaticFiles(directory=_web_dir, html=True), name="player")
         break
+
+_SITE_ROOT = (
+    PORTAL_WEB_DIR
+    if os.path.isfile(os.path.join(PORTAL_WEB_DIR, "index.html"))
+    else next(
+        (
+            directory
+            for directory in _WEB_CANDIDATES
+            if directory and os.path.isfile(os.path.join(directory, "index.html"))
+        ),
+        "",
+    )
+)
+
+_PLACEHOLDER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music Lab</title><style>
+body{background:#0e1018;color:#c0caf5;font:14px monospace;margin:0;padding:3rem;
+background-image:linear-gradient(#1b1e2d 1px,transparent 1px),linear-gradient(90deg,#1b1e2d 1px,transparent 1px);
+background-size:32px 32px}main{max-width:600px;margin:auto;background:#171928;
+border:2px solid #343850;box-shadow:6px 6px 0 #05060c;padding:2rem}
+h1{color:#7dcfff}a{color:#bb9af7}</style></head><body><main>
+<h1>music_lab // install portal</h1><p>The web build is not published yet.</p>
+<p>The API is live — see <a href="/docs">/docs</a>.</p></main></body></html>"""
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def site(full_path: str):
+    """Serve the built Angular site, with SPA fallback and no directory listing."""
+    if full_path.startswith(("api/", "portal/", "player/")):
+        raise HTTPException(status_code=404, detail="Not found")
+    root = os.path.abspath(_SITE_ROOT) if _SITE_ROOT else ""
+    if root:
+        candidate = os.path.abspath(os.path.join(root, full_path))
+        if _within(candidate, root) and os.path.isfile(candidate):
+            cache = (
+                {"Cache-Control": "public, max-age=31536000, immutable"}
+                if "/assets/" in candidate.replace("\\", "/")
+                else {"Cache-Control": "no-cache"}
+            )
+            return FileResponse(candidate, headers=cache)
+        index = os.path.join(root, "index.html")
+        if os.path.isfile(index):
+            return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(_PLACEHOLDER)
