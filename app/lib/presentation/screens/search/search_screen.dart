@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/core.dart';
 import '../../../data/models/models.dart';
 import '../../providers/app_providers.dart';
+import '../../widgets/track_artwork.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -85,8 +86,37 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 p.description.toLowerCase().contains(ql))
             .toList();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+    // Results are built lazily: a 100-hit query no longer builds and animates
+    // every row on each keystroke.
+    final resultRows = <Widget>[];
+    if (artistResults.isNotEmpty) {
+      resultRows
+          .add(_ResultsHeader('ARTISTS', artistResults.length, colors.purple));
+      resultRows.addAll([
+        for (final a in artistResults) _ArtistResult(artist: a),
+      ]);
+    }
+    if (trackResults.isNotEmpty) {
+      resultRows.add(_ResultsHeader('SONGS', trackResults.length, colors.cyan));
+      resultRows.addAll([
+        for (var i = 0; i < trackResults.length; i++)
+          _TrackResult(
+            track: trackResults[i],
+            queue: trackResults,
+            index: i,
+          ),
+      ]);
+    }
+    if (playlistResults.isNotEmpty) {
+      resultRows.add(
+          _ResultsHeader('PLAYLISTS', playlistResults.length, colors.green));
+      resultRows.addAll([
+        for (final p in playlistResults) _PlaylistResult(playlist: p),
+      ]);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -108,92 +138,65 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             const _SectionLabel('BROWSE GENRES',
                 prompt: 'ls ./genres --color=always'),
             const SizedBox(height: 10),
-            _GenreGrid(
-              genres: genreTiles,
-              onTap: (g) {
-                _controller.text = g;
-                _controller.selection =
-                    TextSelection.collapsed(offset: g.length);
-                _setQuery(g);
-              },
+            Expanded(
+              child: SingleChildScrollView(
+                child: _GenreGrid(
+                  genres: genreTiles,
+                  onTap: (g) {
+                    _controller.text = g;
+                    _controller.selection =
+                        TextSelection.collapsed(offset: g.length);
+                    _setQuery(g);
+                  },
+                ),
+              ),
             ),
           ] else ...[
             _SectionLabel('RESULTS',
                 prompt:
                     'grep -i "$q" ./library  →  ${trackResults.length + artistResults.length + playlistResults.length} hits'),
             const SizedBox(height: 10),
-            if (resultsAsync.isLoading)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text('searching server index...',
-                    style: AppTypography.caption(color: colors.yellow)),
-              ),
             if (resultsAsync.hasError)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text('search backend unavailable: ${resultsAsync.error}',
                     style: AppTypography.caption(color: colors.red)),
               ),
-            if (trackResults.isEmpty &&
-                artistResults.isEmpty &&
-                playlistResults.isEmpty)
-              PixelCard(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('no matches found.',
-                        style: AppTypography.body(color: colors.red)),
-                    const SizedBox(height: 6),
-                    Text('try another keyword, artist, or genre.',
-                        style: AppTypography.caption()),
-                  ],
-                ),
-              ).animate().fadeIn(duration: 180.ms),
-            if (artistResults.isNotEmpty) ...[
-              _ResultsHeader('ARTISTS', artistResults.length, colors.purple),
-              const SizedBox(height: 8),
-              ..._staggerList([
-                for (final a in artistResults) _ArtistResult(artist: a),
-              ]),
-              const SizedBox(height: 14),
-            ],
-            if (trackResults.isNotEmpty) ...[
-              _ResultsHeader('SONGS', trackResults.length, colors.cyan),
-              const SizedBox(height: 8),
-              ..._staggerList([
-                for (var i = 0; i < trackResults.length; i++)
-                  _TrackResult(
-                    track: trackResults[i],
-                    queue: trackResults,
-                    index: i,
-                  ),
-              ]),
-              const SizedBox(height: 14),
-            ],
-            if (playlistResults.isNotEmpty) ...[
-              _ResultsHeader('PLAYLISTS', playlistResults.length, colors.green),
-              const SizedBox(height: 8),
-              ..._staggerList([
-                for (final p in playlistResults) _PlaylistResult(playlist: p),
-              ]),
-            ],
+            Expanded(
+              child: resultsAsync.isLoading
+                  ? const ShimmerList(rows: 5)
+                  : resultRows.isEmpty
+                      ? SingleChildScrollView(
+                          child: PixelCard(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('no matches found.',
+                                    style:
+                                        AppTypography.body(color: colors.red)),
+                                const SizedBox(height: 6),
+                                Text('try another keyword, artist, or genre.',
+                                    style: AppTypography.caption()),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          itemCount: resultRows.length,
+                          separatorBuilder: (_, i) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) =>
+                              resultRows[index].animate().fadeIn(
+                                    delay: ((index % 10) * 20).ms,
+                                    duration: 160.ms,
+                                  ),
+                        ),
+            ),
           ],
         ],
       ),
     );
-  }
-
-  List<Widget> _staggerList(List<Widget> items) {
-    return [
-      for (var i = 0; i < items.length; i++)
-        items[i].animate().fadeIn(delay: (30 * i).ms, duration: 180.ms).slideX(
-            begin: 0.04,
-            end: 0,
-            delay: (30 * i).ms,
-            duration: 200.ms,
-            curve: Curves.easeOutBack),
-    ];
   }
 }
 
@@ -419,9 +422,8 @@ class _TrackResult extends ConsumerWidget {
                 border: Border.all(color: colors.border, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: ArtworkImage(
-                label: '${track.title} ${track.artist}',
-                url: track.albumArtUrl,
+              child: TrackArtwork(
+                track: track,
                 size: 44,
                 cacheWidth: 120,
               ),

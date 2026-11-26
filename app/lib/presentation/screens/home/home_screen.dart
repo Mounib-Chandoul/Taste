@@ -13,6 +13,7 @@ import '../../../data/mock/mock_data.dart';
 import '../../../data/models/models.dart';
 import '../../../domain/audio/audio_player_service.dart';
 import '../../providers/app_providers.dart';
+import '../../widgets/track_artwork.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -36,6 +37,16 @@ class HomeScreen extends ConsumerWidget {
 
       final user = userAsync.asData?.value;
       final recent = recentAsync.asData?.value ?? const <Track>[];
+
+      // Riverpod keeps cached data during refresh; only blank out the whole
+      // page on a first load, never on every silent revalidation.
+      if ((userAsync.isLoading && userAsync.asData == null) ||
+          (recentAsync.isLoading && recentAsync.asData == null)) {
+        return SingleChildScrollView(
+          padding: pad,
+          child: const ShimmerList(rows: 5),
+        );
+      }
 
       // Portrait bento stacks do not fit a landscape phone's height. Two
       // independent columns keep every card reachable without tall scrolling.
@@ -105,6 +116,8 @@ class _PhoneBento extends StatelessWidget {
         const _QuoteCard(),
         SizedBox(height: gap),
         _RecentlyPlayedCard(tracks: recent),
+        SizedBox(height: gap),
+        const _ForYouCard(),
         const SizedBox(height: 16),
       ]),
     );
@@ -135,6 +148,8 @@ class _LandscapeBento extends StatelessWidget {
               const _NowPlayingCard(),
               const SizedBox(height: 6),
               _RecentlyPlayedCard(tracks: recent),
+              const SizedBox(height: 6),
+              const _ForYouCard(),
             ],
           ),
         ),
@@ -240,6 +255,8 @@ class _TabletBento extends StatelessWidget {
             const Expanded(flex: 2, child: _QuoteCard()),
           ],
         ),
+        const SizedBox(height: 12),
+        const _ForYouCard(),
         const SizedBox(height: 24),
       ]),
     );
@@ -280,6 +297,8 @@ class _WideBento extends StatelessWidget {
                   const _NowPlayingCard(),
                   const SizedBox(height: 12),
                   _RecentlyPlayedCard(tracks: recent),
+                  const SizedBox(height: 12),
+                  const _ForYouCard(),
                 ],
               ),
             ),
@@ -552,9 +571,8 @@ class _NowPlayingCard extends ConsumerWidget {
                     color: colors.cardElevated,
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: ArtworkImage(
-                    label: '${track.title} ${track.artist}',
-                    url: track.albumArtUrl,
+                  child: TrackArtwork(
+                    track: track,
                     size: art,
                     cacheWidth: 240,
                   ),
@@ -1135,6 +1153,69 @@ class _RecentlyPlayedCard extends ConsumerWidget {
   }
 }
 
+/// A real recommendation card: the server ranks tracks from this account's
+/// play history (favorite artists/genres, then least-recently heard tracks).
+class _ForYouCard extends ConsumerWidget {
+  const _ForYouCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final async = ref.watch(recommendationsProvider);
+    final audio = ref.watch(audioPlayerServiceProvider);
+    final session = ref.watch(backendSessionProvider);
+    final compact = _compactHome(context);
+    final data = async.asData?.value;
+    Map<String, dynamic>? map;
+    if (data is Map) {
+      map = Map<String, dynamic>.from(data as Map<dynamic, dynamic>);
+    }
+    final raw = map?['tracks'];
+    final tracks = raw is List
+        ? raw
+            .whereType<num>()
+            .map((e) => session?.repository.pixelTrackForRealId(e.toInt()))
+            .whereType<Track>()
+            .take(compact ? 3 : 5)
+            .toList(growable: false)
+        : <Track>[];
+    final reason = (map?['reason'] as String?) ?? '';
+
+    return PixelCard(
+      padding: _homeCardPadding(context),
+      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
+      borderColor: colors.accent.withValues(alpha: 0.55),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('user@aesthetic ~ \$ for_you',
+              style: AppTypography.prompt(color: colors.accent)),
+          SizedBox(height: compact ? 6 : 10),
+          if (async.isLoading)
+            const ShimmerList(rows: 3, art: true)
+          else if (tracks.isEmpty)
+            Text('Play a few songs and this card learns your taste.',
+                style: AppTypography.caption())
+          else ...[
+            if (reason.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(reason, style: AppTypography.caption()),
+              ),
+            for (var i = 0; i < tracks.length; i++)
+              _TrackRow(
+                track: tracks[i],
+                compact: compact,
+                onTap: () =>
+                    audio.playTrack(tracks[i], queue: tracks, index: i),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _TrackRow extends StatelessWidget {
   const _TrackRow({
     required this.track,
@@ -1167,9 +1248,8 @@ class _TrackRow extends StatelessWidget {
                 border: Border.all(color: colors.border, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: ArtworkImage(
-                label: '${track.title} ${track.artist}',
-                url: track.albumArtUrl,
+              child: TrackArtwork(
+                track: track,
                 size: art,
                 cacheWidth: 120,
               ),

@@ -87,7 +87,7 @@ netsh advfirewall firewall add rule name="Music Lab" dir=in action=allow protoco
 ```powershell
 cd app
 flutter pub get
-flutter run        # or: flutter build web --release / flutter build apk
+flutter run        # or: flutter build web --release --base-href=/player/ / flutter build apk
 ```
 
 Enter `http://<pc-ip>:4533` as the Server, plus the credentials from `.env`.
@@ -214,7 +214,7 @@ cd server
 cd ..\app
 flutter test
 flutter analyze --no-fatal-infos
-flutter build web --release
+flutter build web --release --base-href=/player/
 ```
 
 ## Music sources

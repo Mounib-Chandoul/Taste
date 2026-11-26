@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../core/core.dart';
 import '../providers/app_providers.dart';
 import 'equalizer_bars.dart';
+import 'track_artwork.dart';
 
 class MiniPlayer extends ConsumerStatefulWidget {
   const MiniPlayer({
@@ -118,9 +119,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                             color: colors.cardElevated,
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: ArtworkImage(
-                            label: '${track.title} ${track.artist}',
-                            url: track.albumArtUrl,
+                          child: TrackArtwork(
+                            track: track,
                             size: 46,
                             cacheWidth: 120,
                           ),

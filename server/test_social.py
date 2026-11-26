@@ -31,7 +31,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import session_scope  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Album, Track  # noqa: E402
+from app.models import Album, Track, User  # noqa: E402
+from app.social import _person_dto  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -257,6 +258,260 @@ with TestClient(app) as client:
     check("media token cannot post", r.status_code == 401, f"({r.status_code})")
     r = client.post("/api/social/presence", json={"presence": "dnd"}, headers=A)
     check("presence update", r.json()["presence"] == "dnd")
+
+    # ---- room roles, typing presence --------------------------------------
+    carol_id = next(
+        p["id"]
+        for p in client.get("/api/social/people", headers=A).json()["people"]
+        if p["username"] == "carol"
+    )
+    r = client.get("/api/social/rooms", headers=A)
+    own_room = next(x for x in r.json()["rooms"] if x["id"] == gid)
+    check(
+        "room DTO additions",
+        own_room["role"] == "owner"
+        and own_room["typing"] == []
+        and own_room["member_count"] == 2,
+        str({k: own_room.get(k) for k in ("role", "typing", "member_count")}),
+    )
+    r = client.get("/api/social/rooms", headers=B)
+    check(
+        "member role reported",
+        next(x for x in r.json()["rooms"] if x["id"] == gid)["role"] == "member",
+    )
+    r = client.post(f"/api/social/rooms/{gid}/typing", headers=A)
+    check("typing posted", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get("/api/social/rooms", headers=B)
+    check(
+        "typing visible to other member",
+        alice_id in next(x for x in r.json()["rooms"] if x["id"] == gid)["typing"],
+    )
+    r = client.get("/api/social/rooms", headers=A)
+    check(
+        "typing excludes self",
+        alice_id not in next(x for x in r.json()["rooms"] if x["id"] == gid)["typing"],
+    )
+
+    # ---- replies, receipts, message search --------------------------------
+    r = client.post(
+        f"/api/social/rooms/{gid}/messages",
+        json={"body": "Midnight City is perfect for this"},
+        headers=A,
+    )
+    parent = r.json()
+    r = client.post(
+        f"/api/social/rooms/{gid}/messages",
+        json={"body": "Agreed", "parent_id": parent["id"]},
+        headers=B,
+    )
+    reply = r.json()
+    check(
+        "reply carries parent preview",
+        r.status_code == 200
+        and reply["parent_id"] == parent["id"]
+        and reply["reply_to"]["id"] == parent["id"]
+        and reply["reply_to"]["sender_name"] == "alice"
+        and "Midnight City" in reply["reply_to"]["body"],
+        f"({r.status_code}) {reply.get('reply_to')}",
+    )
+    r = client.post(
+        f"/api/social/rooms/{gid}/messages",
+        json={"body": "bad parent", "parent_id": 999999},
+        headers=A,
+    )
+    check("cross-room/unknown parent rejected", r.status_code == 400, f"({r.status_code})")
+    r = client.post(f"/api/social/messages/{parent['id']}/read", headers=B)
+    check("message marked read", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get(f"/api/social/rooms/{gid}/messages", headers=A)
+    found = next(m for m in r.json()["messages"] if m["id"] == parent["id"])
+    check("read_by receipt visible", bob_id in found["read_by"], str(found["read_by"]))
+    r = client.get(f"/api/social/rooms/{gid}/messages", params={"q": "MIDNIGHT"}, headers=A)
+    hits = r.json()["messages"]
+    check(
+        "case-insensitive message search",
+        r.status_code == 200
+        and any(m["id"] == parent["id"] for m in hits)
+        and all(m["id"] != reply["id"] for m in hits),
+        f"({r.status_code}, {len(hits)} hits)",
+    )
+    r = client.get(f"/api/social/rooms/{gid}/messages", params={"q": "%"}, headers=A)
+    check(
+        "LIKE wildcard '%' is literal in search",
+        r.status_code == 200 and r.json()["messages"] == [],
+        f"({r.status_code}, {len(r.json()['messages'])} hits)",
+    )
+    r = client.get(f"/api/social/rooms/{gid}/messages", params={"q": "_"}, headers=A)
+    check(
+        "LIKE wildcard '_' is literal in search",
+        r.status_code == 200 and r.json()["messages"] == [],
+        f"({r.status_code}, {len(r.json()['messages'])} hits)",
+    )
+    r = client.get(
+        f"/api/social/rooms/{gid}/messages", params={"q": "x" * 201}, headers=A
+    )
+    check("overlong message search rejected", r.status_code in (400, 422), f"({r.status_code})")
+    r = client.get(f"/api/social/rooms/{gid}/messages", headers=A)
+    check("no-query behavior unchanged", len(r.json()["messages"]) >= 3)
+
+    # ---- blocking ---------------------------------------------------------
+    r = client.post(f"/api/social/users/{bob_id}/block", headers=A)
+    check("block user", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get("/api/social/blocks", headers=A)
+    entry = next((u for u in r.json()["users"] if u["id"] == bob_id), None)
+    check(
+        "block list entry",
+        r.status_code == 200
+        and entry is not None
+        and set(entry) == {"id", "username", "display_name", "avatar_url"}
+        and entry["username"] == "bob",
+        f"({r.status_code}) {entry}",
+    )
+    r = client.get("/api/social/blocks", headers=B)
+    check(
+        "block list is outgoing only",
+        all(u["id"] != alice_id for u in r.json()["users"]),
+    )
+    # Member lists are guarded now: a blocker cannot enumerate a room that
+    # contains the blocked member, so check the DTO flag directly.
+    with session_scope() as session:
+        check(
+            "blocked flag true on person DTO",
+            _person_dto(session, session.get(User, bob_id), alice_id)["blocked"] is True,
+        )
+    r = client.get(f"/api/social/rooms/{gid}/members", headers=A)
+    check("blocker cannot list room members", r.status_code == 404, f"({r.status_code})")
+    r = client.get("/api/social/people", headers=A)
+    check("blocked user hidden from people", all(p["id"] != bob_id for p in r.json()["people"]))
+    r = client.get("/api/social/people", headers=B)
+    check("blocker hidden from other side", all(p["id"] != alice_id for p in r.json()["people"]))
+    r = client.post(f"/api/social/friends/{alice_id}/request", headers=B)
+    check("blocked friend request prevented", r.status_code == 400, f"({r.status_code})")
+    r = client.post(f"/api/social/friends/{alice_id}/accept", headers=B)
+    check("blocked friend accept prevented", r.status_code == 400, f"({r.status_code})")
+    r = client.post(f"/api/social/dm/{bob_id}", headers=A)
+    check("blocked DM open prevented", r.status_code == 400, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/messages", json={"body": "blocked"}, headers=B)
+    check("blocked member cannot message room", r.status_code != 200, f"({r.status_code})")
+    r = client.get(f"/api/social/rooms/{gid}/messages", headers=B)
+    check("blocked member cannot read messages", r.status_code != 200, f"({r.status_code})")
+    r = client.delete(f"/api/social/users/{bob_id}/block", headers=A)
+    check("unblock user", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get("/api/social/blocks", headers=A)
+    check("block list cleared", r.json()["users"] == [], str(r.json()["users"]))
+    r = client.get("/api/social/people", headers=A)
+    check("unblocked user visible again", any(p["id"] == bob_id for p in r.json()["people"]))
+    bob_entry = next(p for p in r.json()["people"] if p["id"] == bob_id)
+    check("blocked flag false after unblock", bob_entry["blocked"] is False)
+    r = client.post(f"/api/social/rooms/{gid}/join", headers=B)
+    check("unblocked member can message", r.status_code == 200 and client.post(
+        f"/api/social/rooms/{gid}/messages", json={"body": "back"}, headers=B
+    ).status_code == 200, f"({r.status_code})")
+
+    r = client.post(f"/api/social/friends/{carol_id}/request", headers=A)
+    client.post(f"/api/social/friends/{alice_id}/accept", headers=C)
+    friend_entries = client.get("/api/social/friends", headers=A).json()["friends"]
+    check(
+        "friend added for block test",
+        any(f["id"] == carol_id for f in friend_entries),
+    )
+    check(
+        "blocked flag false on friend DTO",
+        all(f["blocked"] is False for f in friend_entries),
+    )
+    r = client.post(f"/api/social/users/{carol_id}/block", headers=A)
+    check("block friend", r.status_code == 200)
+    check(
+        "blocked friend in block list",
+        any(
+            u["id"] == carol_id
+            for u in client.get("/api/social/blocks", headers=A).json()["users"]
+        ),
+    )
+    r = client.get("/api/social/friends", headers=A)
+    check("blocked friend hidden", all(f["id"] != carol_id for f in r.json()["friends"]))
+    r = client.get("/api/social/friends", headers=C)
+    check("blocked friend hidden from other side", all(f["id"] != alice_id for f in r.json()["friends"]))
+    client.delete(f"/api/social/users/{carol_id}/block", headers=A)
+    check(
+        "block list empty after unblocking friend",
+        client.get("/api/social/blocks", headers=A).json()["users"] == [],
+    )
+
+    # ---- kick, leave, ownership transfer ----------------------------------
+    r = client.post(f"/api/social/rooms/{gid}/members/{bob_id}/kick", headers=B)
+    check("cannot kick self", r.status_code == 400, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/members/{alice_id}/kick", headers=B)
+    check("plain member cannot kick", r.status_code == 403, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/join", headers=auth(admin))
+    check("admin joins as mod", r.status_code == 200 and r.json()["role"] == "mod", f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/members/{bob_id}/kick", headers=auth(admin))
+    check("mod kicks member", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    check(
+        "kicked member loses room",
+        all(x["id"] != gid for x in client.get("/api/social/rooms", headers=B).json()["rooms"]),
+    )
+    r = client.post(f"/api/social/rooms/{gid}/leave", headers=auth(admin))
+    check("mod leaves room", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    client.post(f"/api/social/rooms/{gid}/join", headers=B)
+    r = client.post(f"/api/social/rooms/{gid}/leave", headers=B)
+    check("member leaves room", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/leave", headers=A)
+    check("last owner cannot leave", r.status_code == 400, f"({r.status_code})")
+    client.post(f"/api/social/rooms/{gid}/join", headers=B)
+    r = client.post(f"/api/social/rooms/{gid}/leave", headers=A)
+    check("owner leaves with successor", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get("/api/social/rooms", headers=B)
+    check(
+        "oldest member becomes owner",
+        next(x for x in r.json()["rooms"] if x["id"] == gid)["role"] == "owner",
+    )
+    check(
+        "former owner no longer sees room",
+        all(x["id"] != gid for x in client.get("/api/social/rooms", headers=A).json()["rooms"]),
+    )
+
+    # ---- unblock must not remove the other side's block -------------------
+    boss_id = client.get("/api/social/profile", headers=auth(admin)).json()["id"]
+    r = client.post(f"/api/social/users/{boss_id}/block", headers=B)
+    check("bob blocks boss", r.status_code == 200, f"({r.status_code})")
+    r = client.delete(f"/api/social/users/{bob_id}/block", headers=auth(admin))
+    check("boss unblocks bob", r.status_code == 200 and r.json()["ok"] is True, f"({r.status_code})")
+    r = client.get("/api/social/blocks", headers=B)
+    check(
+        "bob still blocks boss after boss unblocks",
+        any(u["id"] == boss_id for u in r.json()["users"]),
+        str(r.json()["users"]),
+    )
+    r = client.get("/api/social/blocks", headers=auth(admin))
+    check(
+        "boss block list stays empty after unblock",
+        r.json()["users"] == [],
+        str(r.json()["users"]),
+    )
+    client.delete(f"/api/social/users/{boss_id}/block", headers=B)
+
+    # ---- blocking applies to room members and typing ----------------------
+    client.post(f"/api/social/rooms/{gid}/join", headers=A)
+    client.post(f"/api/social/rooms/{gid}/join", headers=C)
+    check(
+        "unblocked member joins room for guard test",
+        any(x["id"] == gid for x in client.get("/api/social/rooms", headers=C).json()["rooms"]),
+    )
+    r = client.post(f"/api/social/users/{alice_id}/block", headers=B)
+    check("bob blocks alice", r.status_code == 200, f"({r.status_code})")
+    r = client.get(f"/api/social/rooms/{gid}/members", headers=A)
+    check("blocked user cannot list room members", r.status_code == 404, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/typing", headers=A)
+    check("blocked user cannot post typing", r.status_code == 404, f"({r.status_code})")
+    r = client.get(f"/api/social/rooms/{gid}/members", headers=C)
+    check("unblocked member can list room members", r.status_code == 200, f"({r.status_code})")
+    r = client.post(f"/api/social/rooms/{gid}/typing", headers=C)
+    check(
+        "unblocked member can post typing",
+        r.status_code == 200 and r.json()["ok"] is True,
+        f"({r.status_code})",
+    )
+    client.delete(f"/api/social/users/{alice_id}/block", headers=B)
 
 print(f"\n{sum(1 for _, ok, _ in RESULTS if ok)}/{len(RESULTS)} passed")
 shutil.rmtree(_TMP, ignore_errors=True)

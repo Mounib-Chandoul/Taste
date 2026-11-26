@@ -83,6 +83,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
         ref.invalidate(socialPeopleProvider);
         ref.invalidate(socialProfileProvider);
         ref.invalidate(friendsProvider);
+        ref.invalidate(blockedUsersProvider);
         ref.invalidate(roomsProvider);
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(done)));
@@ -252,6 +253,75 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     }
   }
 
+  Future<void> _manageBlocks() async {
+    final api = ref.read(socialApiProvider);
+    if (api == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final blocked = await api.blockedUsers();
+      if (!mounted) return;
+      // Release the guard before the sheet opens: UNBLOCK goes through _act.
+      setState(() => _busy = false);
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: context.colors.card,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('blocked --list',
+                      style: AppTypography.prompt(color: context.colors.cyan)),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: blocked.isEmpty
+                        ? Center(
+                            child: Text('No blocked users.',
+                                style: AppTypography.caption()))
+                        : ListView.separated(
+                            itemCount: blocked.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, index) {
+                              final person = blocked[index];
+                              return Row(
+                                children: [
+                                  SocialAvatar(person, size: 38),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(person.name,
+                                        style: AppTypography.label()),
+                                  ),
+                                  PixelButton.label(
+                                    label: 'UNBLOCK',
+                                    onTap: () async {
+                                      await _act(
+                                          () => api.unblockUser(person.id),
+                                          '${person.name} unblocked');
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                    },
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -289,6 +359,14 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                 iconSize: 22,
                 tooltip: 'Join a channel by ID',
                 onTap: _joinRoom,
+              ),
+              const SizedBox(width: 8),
+              PixelButton.icon(
+                icon: Icons.block_outlined,
+                size: 42,
+                iconSize: 22,
+                tooltip: 'Manage blocked users',
+                onTap: _manageBlocks,
               ),
             ],
           ),

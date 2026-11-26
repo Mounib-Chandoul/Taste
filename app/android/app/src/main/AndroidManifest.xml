@@ -41,6 +41,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Shareable channel invites: musiclab://chat?s=...&r=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="musiclab" android:host="chat"/>
+            </intent-filter>
         </activity>
         <!-- Background audio playback + media notification (just_audio_background) -->
         <service

@@ -25,6 +25,7 @@ class SocialProfile {
     required this.online,
     required this.friendsOnly,
     required this.friendState,
+    this.blocked = false,
   });
 
   factory SocialProfile.fromJson(Map<String, dynamic> json) => SocialProfile(
@@ -45,6 +46,7 @@ class SocialProfile {
         online: json['online'] as bool? ?? false,
         friendsOnly: json['friends_only'] as bool? ?? false,
         friendState: (json['friend_state'] as String?) ?? 'none',
+        blocked: json['blocked'] as bool? ?? false,
       );
 
   final int id;
@@ -64,6 +66,7 @@ class SocialProfile {
   final bool online;
   final bool friendsOnly;
   final String friendState;
+  final bool blocked;
 
   String get name => displayName.isEmpty ? username : displayName;
   String get initials {
@@ -166,6 +169,8 @@ class ChatRoom {
     required this.unread,
     required this.lastMessage,
     required this.lastAt,
+    this.role = 'member',
+    this.typing = const <int>[],
   });
 
   factory ChatRoom.fromJson(Map<String, dynamic> json) => ChatRoom(
@@ -180,6 +185,11 @@ class ChatRoom {
         unread: (json['unread'] as num?)?.toInt() ?? 0,
         lastMessage: (json['last_message'] as String?) ?? '',
         lastAt: (json['last_at'] as num?)?.toDouble(),
+        role: (json['role'] as String?) ?? 'member',
+        typing: (json['typing'] as List<dynamic>? ?? [])
+            .whereType<num>()
+            .map((e) => e.toInt())
+            .toList(growable: false),
       );
 
   final int id;
@@ -193,6 +203,10 @@ class ChatRoom {
   final int unread;
   final String lastMessage;
   final double? lastAt;
+  final String role;
+  final List<int> typing;
+
+  bool get canModerate => role == 'owner' || role == 'mod';
 
   String get displayName => name.isEmpty ? 'Direct message' : name;
 }
@@ -243,6 +257,24 @@ class MessageReaction {
   final bool mine;
 }
 
+class ReplyPreview {
+  const ReplyPreview({
+    required this.id,
+    required this.senderName,
+    required this.body,
+  });
+
+  factory ReplyPreview.fromJson(Map<String, dynamic> json) => ReplyPreview(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        senderName: (json['sender_name'] as String?) ?? 'unknown',
+        body: (json['body'] as String?) ?? '',
+      );
+
+  final int id;
+  final String senderName;
+  final String body;
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -258,6 +290,9 @@ class ChatMessage {
     required this.deleted,
     required this.createdAt,
     required this.reactions,
+    this.parentId,
+    this.replyTo,
+    this.readBy = const <int>[],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -280,6 +315,15 @@ class ChatMessage {
             .whereType<Map>()
             .map((e) => MessageReaction.fromJson(e.cast<String, dynamic>()))
             .toList(growable: false),
+        parentId: (json['parent_id'] as num?)?.toInt(),
+        replyTo: json['reply_to'] is Map
+            ? ReplyPreview.fromJson(
+                (json['reply_to'] as Map).cast<String, dynamic>())
+            : null,
+        readBy: (json['read_by'] as List<dynamic>? ?? [])
+            .whereType<num>()
+            .map((e) => e.toInt())
+            .toList(growable: false),
       );
 
   final int id;
@@ -295,6 +339,9 @@ class ChatMessage {
   final bool deleted;
   final double createdAt;
   final List<MessageReaction> reactions;
+  final int? parentId;
+  final ReplyPreview? replyTo;
+  final List<int> readBy;
 
   String get author => displayName.isEmpty ? sender : displayName;
   bool get isTrack => kind == 'track' && track != null;

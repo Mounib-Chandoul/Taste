@@ -21,7 +21,12 @@ import 'playback_source.dart';
 /// `just_audio_background` requires it.
 class JustAudioPlayerService
     implements AudioPlayerService, EqualizerService, PlaybackSettingsService {
-  JustAudioPlayerService({this.sourceResolver, this.uriResolver}) {
+  JustAudioPlayerService({
+    this.sourceResolver,
+    this.uriResolver,
+    this.onTrackPlayed,
+    this.onStateChanged,
+  }) {
     final bundle = _createPlayer();
     _player = bundle.player;
     equalizer = bundle.equalizer;
@@ -30,6 +35,14 @@ class JustAudioPlayerService
     _restoreSpeed();
     _restoreEqualizer();
   }
+
+  /// Called once when a track actually starts, so the server can count real
+  /// plays for recommendations. Unknown/local tracks are ignored by the caller.
+  final void Function(Track track)? onTrackPlayed;
+
+  /// Called for every player snapshot, used to sync queue/position to the
+  /// server. Callers throttle this; the player itself stays UI-agnostic.
+  final void Function(AudioPlayerSnapshot state)? onStateChanged;
 
   static const _volumeKey = 'musiclab.volume';
   static const _eqKey = 'musiclab.equalizer';
@@ -234,6 +247,16 @@ class JustAudioPlayerService
 
   bool _wired = false;
 
+  /// Index we have already reported to `/api/play` for the current source.
+  int? _playedIndex;
+
+  void _recordPlayIfNew(int index) {
+    if (index < 0 || index >= _resolvedTracks.length) return;
+    if (!_player.playing || _playedIndex == index) return;
+    _playedIndex = index;
+    onTrackPlayed?.call(_resolvedTracks[index]);
+  }
+
   void _ensureWired() {
     if (_wired) return;
     _wired = true;
@@ -251,9 +274,11 @@ class JustAudioPlayerService
         position: Duration.zero,
         duration: _resolvedTracks[i].duration,
       ));
+      _recordPlayIfNew(i);
     });
     _stateSub = _player.playerStateStream.listen((s) {
       _emit(_state.copyWith(playing: s.playing));
+      if (s.playing) _recordPlayIfNew(_state.currentIndex);
       if (s.processingState == ja.ProcessingState.completed) {
         // The concatenating source handles advancing/wrapping itself. Avoid a
         // manual next() here or tracks would be skipped twice.
@@ -271,6 +296,7 @@ class JustAudioPlayerService
   void _emit(AudioPlayerSnapshot next) {
     _state = next;
     if (!_controller.isClosed) _controller.add(_state);
+    onStateChanged?.call(next);
   }
 
   Future<PlaybackSource?> _resolve(Track track) async {
@@ -307,6 +333,7 @@ class JustAudioPlayerService
   }) async {
     final children = <ja.AudioSource>[];
     final resolved = <Track>[];
+    _playedIndex = null;
     _emit(_state.copyWith(clearError: true, playing: false));
     for (final track in tracks) {
       final source = await _resolve(track);
@@ -381,6 +408,19 @@ class JustAudioPlayerService
       playing: play,
     ));
     if (play) await _player.play();
+  }
+
+  @override
+  Future<void> restoreQueue(
+    List<Track> tracks, {
+    int index = 0,
+    Duration position = Duration.zero,
+  }) async {
+    if (tracks.isEmpty) return;
+    _ensureWired();
+    final idx = index.clamp(0, tracks.length - 1);
+    await _loadQueue(tracks, idx, play: false);
+    if (position > Duration.zero) await seek(position);
   }
 
   static ja.LoopMode _loopModeFor(RepeatMode mode) => switch (mode) {

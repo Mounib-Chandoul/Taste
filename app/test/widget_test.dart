@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musiclab/models.dart';
+import 'package:musiclab/presentation/providers/chat_invites.dart';
 
 void main() {
   test("Track parses server JSON", () {
@@ -40,5 +41,20 @@ void main() {
     });
     expect(a.name, "An Album");
     expect(a.year, 2020);
+  });
+
+  test("channel invites build safe routes and compare servers", () {
+    const invite = ChatInvite(
+      server: 'https://mounib.taild65d23.ts.net/',
+      roomId: 42,
+    );
+    expect(invite.route,
+        '/join-chat?s=https%3A%2F%2Fmounib.taild65d23.ts.net%2F&r=42');
+    expect(
+      sameServer('https://mounib.taild65d23.ts.net/',
+          'http://MOUNIB.taild65d23.ts.net'),
+      isTrue,
+    );
+    expect(sameServer('https://one.example', 'https://two.example'), isFalse);
   });
 }

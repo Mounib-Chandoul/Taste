@@ -180,6 +180,17 @@ card that checks it and can open Android's settings if it was denied.
 
 Playback speed is in **Settings → PLAYBACK**.
 
+**Continue on another device.** While you listen, the app quietly stores the
+queue, track index and position on **your own server** every few seconds. Sign
+into the same account on a second phone and your queue is waiting there —
+nothing starts automatically, so you press play when you're ready. Songs that
+are only on your phone (the **Device** tab) are never synced.
+
+**For You.** Home now has a real recommendation card. It learns from the tracks
+you play on that account and favours familiar artists plus songs you haven't
+heard lately. Play a few tracks and it gets better; it's calculated on your PC,
+not by a cloud service.
+
 ---
 
 ## 6. Equalizer
@@ -291,7 +302,33 @@ friend needs only the APK, the Server URL and an account.
   to page back through the history.
 - Tap a message to add a reaction (❤️, 🔥, 😂, 👍, 😮, 😢, 🎵, 🙌). Long-press
   your own message to delete it for everyone.
-- Tap a room's **members** button in the header to see who's there.
+- Tap a room's **members** button in the header to see who's there. Owners and
+  server admins can **KICK** a member from that sheet; the **leave** button in
+  the header leaves a channel. The last owner can't leave until they promote
+  someone else.
+- While someone types you'll see a small **typing...** line. Your own typing
+  signal is throttled, and it expires automatically on the server after eight
+  seconds.
+- Tap **REPLY** under a message to quote it; the quoted author and text stay
+  attached. Your own messages show a **read by N** receipt once others have
+  read them.
+- The magnifier in the chat header searches that channel's message history.
+  It's a real server-side search, so it also finds older pages you haven't
+  loaded on screen.
+- The unread badge on the Social tab counts every unread DM and channel. New
+  messages raise a short in-app toast with an **OPEN** action while the app is
+  in the foreground. Because there is no cloud push relay, messages that arrive
+  while the app is fully closed are picked up the next time it polls — true OS
+  push would need an extra push service.
+- To share a channel, use the **share** button in its header. It copies a
+  `musiclab://chat?...` invite with the server URL and room ID but no token or
+  password. The same dialog offers a `/player/` web link for browsers. Either
+  link survives a cold start and the sign-in flow; opening it joins the channel
+  (or asks that person to sign into that server first).
+- The **block** button in the Social header lists blocked users. You can also
+  **BLOCK USER** from someone's profile. Blocked people disappear from
+  discover/friends, can't request friendship or open a DM, and are removed from
+  shared channel views; unblock them from the same list.
 
 ### Recommend songs
 
@@ -369,6 +406,8 @@ the mini player. **Settings → PLAYBACK** now also controls text size globally.
 | Social tab says "connect to your server" | Sign in on the Login screen first — social features need an account. |
 | Friend doesn't appear in DISCOVER | The admin has to create their account on your server. Accounts on a different server can't see each other. |
 | Chat isn't updating | Messages refresh every four seconds while the room is open; check the server is online. |
+| Invite link asks me to sign in | The link points at a different server. Set that server on the login screen and use the account created there. |
+| Someone vanished from Social | You blocked them, or they blocked you. Check **Social → block list**. |
 | Track card won't play | That song isn't in your own library yet. Add the file to `MUSIC_DIR` and rescan. |
 
 Server health check: `http://<server>:4533/health` → `{"ok":true,...}`.
@@ -386,9 +425,14 @@ API docs: `http://<server>:4533/docs`.
 - Invite codes are stored only as hashes. A download grant can only fetch an
   APK/ZIP; it cannot call the music API.
 - The install website restricts browser origins and sends security headers.
-- Profiles, friendships, channel messages, reactions and song recommendations
-  are rows in the same SQLite database on your PC. There is no external chat
-  service, no push relay and no cloud account.
+- Profiles, friendships, channel messages, replies, read receipts, typing
+  signals, song recommendations and play history are rows in the same SQLite
+  database on your PC. There is no external chat service, no push relay and no
+  cloud account.
+- Blocking is enforced on the server, both ways. A blocked account can't see
+  your profile or shared rooms and can't message you.
+- Cross-device playback state is per account on your server. It contains only
+  track IDs, index and position — not your files.
 - **Friends only** profiles hide bio, status and avatar from non-friends.
   Invisible presence looks offline to everyone else.
 - Your theme, playlists (server-side, per account) and downloads are yours.

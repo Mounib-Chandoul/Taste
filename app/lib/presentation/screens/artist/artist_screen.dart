@@ -9,6 +9,7 @@ import '../../../core/core.dart';
 import '../../../data/models/models.dart';
 import '../../providers/app_providers.dart';
 import '../../widgets/mini_player.dart';
+import '../../widgets/track_artwork.dart';
 
 class _AlbumItem {
   const _AlbumItem({
@@ -459,9 +460,8 @@ class _TrackRow extends StatelessWidget {
               border: Border.all(color: colors.border, width: 2),
             ),
             clipBehavior: Clip.antiAlias,
-            child: ArtworkImage(
-              label: '${track.title} ${track.artist}',
-              url: track.albumArtUrl,
+            child: TrackArtwork(
+              track: track,
               size: 42,
               cacheWidth: 120,
             ),

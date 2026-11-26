@@ -127,6 +127,15 @@ def init_db() -> None:
     # The users table is new; older installs that somehow already have it get
     # the missing column added instead of failing on insert.
     _add_column_if_missing("users", "token_epoch", "FLOAT DEFAULT 0")
+    # Message replies are optional; old chat rows simply have no parent.
+    _add_column_if_missing("chat_messages", "parent_id", "INTEGER")
+    # Moderation flags are additive; existing memberships stay plain members.
+    _add_column_if_missing("room_members", "role", "VARCHAR DEFAULT 'member'")
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_chat_messages_parent ON chat_messages(parent_id)")
+        )
 
     with session_scope() as session:
         if get_meta(session, LIBRARY_REVISION_KEY) == DEFAULT_REVISION:

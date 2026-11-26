@@ -90,6 +90,9 @@ class ArtworkImage extends StatelessWidget {
     } else if (net != null && net.isNotEmpty) {
       image = CachedNetworkImage(
         imageUrl: net,
+        // Tokens rotate; the image bytes do not. Cache by the token-free URL
+        // so a refreshed media token never re-downloads the same cover.
+        cacheKey: _cacheKey(net),
         fit: fit,
         memCacheWidth: cacheWidth,
         fadeInDuration: const Duration(milliseconds: 220),
@@ -123,6 +126,13 @@ class ArtworkImage extends StatelessWidget {
 
     return RepaintBoundary(child: child);
   }
+}
+
+String _cacheKey(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url;
+  final query = Map<String, String>.from(uri.queryParameters)..remove('token');
+  return uri.replace(queryParameters: query.isEmpty ? null : query).toString();
 }
 
 int _stableHash(String value) {

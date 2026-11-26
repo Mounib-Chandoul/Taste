@@ -246,9 +246,10 @@ class SocialLoading extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
+            const ShimmerList(rows: 3, art: true),
+            const SizedBox(height: 4),
             Text(label, style: AppTypography.prompt()),
           ],
         ),

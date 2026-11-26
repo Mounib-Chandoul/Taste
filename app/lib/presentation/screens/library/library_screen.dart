@@ -756,7 +756,6 @@ class _LoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -772,16 +771,15 @@ class _LoadingView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: Container(color: colors.cardElevated)),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Container(
-                height: 10,
-                decoration: BoxDecoration(
-                  color: colors.cardElevated,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+            Expanded(
+              child: ShimmerBlock(
+                height: double.infinity,
+                radius: 8,
               ),
+            ),
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: ShimmerBlock(height: 10, radius: 4),
             ),
           ],
         ),

@@ -211,13 +211,18 @@ class RoomMember(Base):
     user_id = Column(Integer, nullable=False)
     joined_at = Column(Float, nullable=False, default=time.time)
     last_read = Column(Integer, nullable=False, default=0)
+    # Optional moderation flag; the creator is always the owner regardless.
+    role = Column(String, nullable=False, default="member")
 
 
 class ChatMessage(Base):
     """A text message or a shared track recommendation."""
 
     __tablename__ = "chat_messages"
-    __table_args__ = (Index("ix_chat_messages_room", "room_id", "id"),)
+    __table_args__ = (
+        Index("ix_chat_messages_room", "room_id", "id"),
+        Index("ix_chat_messages_parent", "parent_id"),
+    )
 
     id = Column(Integer, primary_key=True)
     room_id = Column(Integer, nullable=False)
@@ -228,6 +233,8 @@ class ChatMessage(Base):
     deleted = Column(Integer, nullable=False, default=0)
     created_at = Column(Float, nullable=False, default=time.time)
     edited_at = Column(Float, nullable=True)
+    # Added in v3; nullable so old databases survive the additive migration.
+    parent_id = Column(Integer, nullable=True)
 
 
 class MessageReaction(Base):
@@ -246,3 +253,81 @@ class MessageReaction(Base):
     user_id = Column(Integer, nullable=False)
     emoji = Column(String, nullable=False)
     created_at = Column(Float, nullable=False, default=time.time)
+
+
+class MessageReceipt(Base):
+    """One "read" marker per user and message (message receipts)."""
+
+    __tablename__ = "message_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id", "user_id", name="uq_message_receipt"
+        ),
+        Index("ix_receipts_message", "message_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    message_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False)
+    created_at = Column(Float, nullable=False, default=time.time)
+
+
+class TypingState(Base):
+    """Short-lived "is typing" flag for one user in one room."""
+
+    __tablename__ = "typing_states"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_typing_room_user"),
+        Index("ix_typing_room", "room_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    room_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False)
+    expires_at = Column(Float, nullable=False, default=0.0)
+
+
+class Block(Base):
+    """A one-way block; moderation helpers treat it as mutual visibility."""
+
+    __tablename__ = "blocks"
+    __table_args__ = (
+        UniqueConstraint("blocker_id", "blocked_id", name="uq_block_pair"),
+        Index("ix_blocks_blocked", "blocked_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    blocker_id = Column(Integer, nullable=False)
+    blocked_id = Column(Integer, nullable=False)
+    created_at = Column(Float, nullable=False, default=time.time)
+
+
+# ------------------------------------------------------------------- music
+
+
+class PlayHistory(Base):
+    """Per-user play counts and last-played timestamps (epoch milliseconds)."""
+
+    __tablename__ = "play_history"
+    __table_args__ = (
+        UniqueConstraint("user_id", "track_id", name="uq_play_history"),
+        Index("ix_play_history_user", "user_id", "last_played_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, nullable=False)
+    track_id = Column(Integer, nullable=False)
+    play_count = Column(Integer, nullable=False, default=0)
+    last_played_at = Column(Integer, nullable=False, default=0)
+
+
+class PlaybackState(Base):
+    """Last-known queue/position so playback survives app restarts."""
+
+    __tablename__ = "playback_states"
+
+    user_id = Column(Integer, primary_key=True)
+    queue_json = Column(String, nullable=False, default="[]")
+    index = Column(Integer, nullable=False, default=0)
+    position_ms = Column(Integer, nullable=False, default=0)
+    updated_at = Column(Integer, nullable=False, default=0)

@@ -27,13 +27,16 @@ from .auth import verify, verify_flexible
 from .db import session_scope
 from .models import (
     Album,
+    Block,
     ChatMessage,
     ChatRoom,
     Friendship,
     MessageReaction,
+    MessageReceipt,
     RoomMember,
     SocialProfile,
     Track,
+    TypingState,
     User,
 )
 from .users import find_user, get_user
@@ -43,6 +46,9 @@ router = APIRouter()
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _PRESENCE = {"online", "away", "dnd", "invisible"}
 _REACTIONS = {"❤️", "🔥", "😂", "👍", "😮", "😢", "🎵", "🙌"}
+_TYPING_TTL_SECONDS = 8.0
+_MAX_SEARCH_QUERY = 200
+_LIKE_ESCAPE = "\\"
 
 
 def _now() -> float:
@@ -51,6 +57,15 @@ def _now() -> float:
 
 def _clean(value: str | None, limit: int) -> str:
     return (value or "").strip()[:limit]
+
+
+def _escape_like(value: str) -> str:
+    """Make a user-supplied string literal inside a SQL LIKE pattern."""
+    return (
+        value.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", _LIKE_ESCAPE + "%")
+        .replace("_", _LIKE_ESCAPE + "_")
+    )
 
 
 def _color(value: str | None, default: str) -> str:
@@ -94,6 +109,73 @@ def _are_friends(session: Session, a: int, b: int) -> bool:
         .first()
         is not None
     )
+
+
+def _blocked_ids(session: Session, user_id: int) -> set[int]:
+    """Every account hidden from (and hiding from) `user_id`."""
+    rows = (
+        session.query(Block)
+        .filter(or_(Block.blocker_id == user_id, Block.blocked_id == user_id))
+        .all()
+    )
+    return {
+        row.blocked_id if row.blocker_id == user_id else row.blocker_id for row in rows
+    }
+
+
+def _is_blocked(session: Session, a: int, b: int) -> bool:
+    if a == b:
+        return False
+    return (
+        session.query(Block)
+        .filter(
+            or_(
+                and_(Block.blocker_id == a, Block.blocked_id == b),
+                and_(Block.blocker_id == b, Block.blocked_id == a),
+            )
+        )
+        .first()
+        is not None
+    )
+
+
+def _room_role(session: Session, room: ChatRoom, user_id: int) -> str:
+    """Effective moderation role inside one room.
+
+    The room creator owns it; server admins act as moderators. The persisted
+    membership role is respected too, so a future promotion endpoint needs no
+    DTO change.
+    """
+    member = (
+        session.query(RoomMember)
+        .filter_by(room_id=room.id, user_id=user_id)
+        .first()
+    )
+    if room.created_by == user_id or (member and member.role == "owner"):
+        return "owner"
+    if member and member.role == "mod":
+        return "mod"
+    account = session.query(User).get(user_id)
+    if account is not None and account.role == "admin":
+        return "mod"
+    return "member"
+
+
+def _ensure_room_unblocked(session: Session, room_id: int, user_id: int) -> None:
+    """Blocked members must not be able to exchange room content."""
+    blocked = _blocked_ids(session, user_id)
+    if not blocked:
+        return
+    shared = (
+        session.query(RoomMember.id)
+        .filter(
+            RoomMember.room_id == room_id,
+            RoomMember.user_id.in_(blocked),
+        )
+        .first()
+    )
+    if shared is not None:
+        raise HTTPException(status_code=404, detail="Room not found")
 
 
 def _can_see(session: Session, viewer_id: int, user_id: int, profile) -> bool:
@@ -162,6 +244,7 @@ def _person_dto(
         else f"/api/social/avatar/{user.id}",
         "avatar_version": "" if private else _avatar_version(profile),
         "friends_only": bool(profile.friends_only),
+        "blocked": _is_blocked(session, viewer_id, user.id),
     }
     if not private:
         dto["bio"] = profile.bio
@@ -194,6 +277,20 @@ def _room_dto(session: Session, room: ChatRoom, user_id: int) -> dict[str, Any]:
         .scalar()
         or 0
     )
+    now = _now()
+    blocked = _blocked_ids(session, user_id)
+    typing = [
+        row.user_id
+        for row in session.query(TypingState)
+        .filter(
+            TypingState.room_id == room.id,
+            TypingState.expires_at > now,
+            TypingState.user_id != user_id,
+        )
+        .order_by(TypingState.id)
+        .all()
+        if row.user_id not in blocked
+    ]
     name, avatar_url, accent = room.name, "", "#7DCFFF"
     if room.is_dm:
         other_id = next((m.user_id for m in members if m.user_id != user_id), None)
@@ -220,6 +317,8 @@ def _room_dto(session: Session, room: ChatRoom, user_id: int) -> dict[str, Any]:
         "unread": unread,
         "last_message": "" if last is None else _preview(last),
         "last_at": None if last is None else last.created_at,
+        "typing": typing,
+        "role": _room_role(session, room, user_id),
     }
 
 
@@ -253,6 +352,24 @@ def _message_dto(session: Session, msg: ChatMessage, viewer_id: int) -> dict[str
                 "duration": row.duration,
             }
 
+    reply_to: dict[str, Any] | None = None
+    if msg.parent_id is not None:
+        parent = session.query(ChatMessage).get(msg.parent_id)
+        if parent is not None and parent.room_id == msg.room_id:
+            parent_sender = session.query(User).get(parent.sender_id)
+            reply_to = {
+                "id": parent.id,
+                "sender_name": parent_sender.username if parent_sender else "unknown",
+                "body": _preview(parent)[:120],
+            }
+    read_by = [
+        row.user_id
+        for row in session.query(MessageReceipt)
+        .filter_by(message_id=msg.id)
+        .order_by(MessageReceipt.id)
+        .all()
+    ]
+
     return {
         "id": msg.id,
         "room_id": msg.room_id,
@@ -271,6 +388,9 @@ def _message_dto(session: Session, msg: ChatMessage, viewer_id: int) -> dict[str
         "deleted": bool(msg.deleted),
         "created_at": msg.created_at,
         "reactions": list(reactions.values()),
+        "parent_id": msg.parent_id,
+        "reply_to": reply_to,
+        "read_by": read_by,
     }
 
 
@@ -313,6 +433,7 @@ class MessageCreate(BaseModel):
     body: str = Field(default="", max_length=2000)
     kind: str = Field(default="text", max_length=8)
     track_id: int | None = None
+    parent_id: int | None = None
 
 
 class ReactionBody(BaseModel):
@@ -415,7 +536,9 @@ def get_avatar(user_id: int, user: str = Depends(verify_flexible)) -> Response:
             raise HTTPException(status_code=404, detail="No avatar set")
         # A private profile is only visible to its owner and accepted friends.
         # The direct image URL must enforce the same rule as the profile DTO.
-        if not _can_see(session, viewer.id, user_id, profile):
+        if _is_blocked(session, viewer.id, user_id) or not _can_see(
+            session, viewer.id, user_id, profile
+        ):
             raise HTTPException(status_code=404, detail="No avatar set")
         try:
             image = base64.b64decode(profile.avatar, validate=True)
@@ -460,12 +583,11 @@ def people(user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
         account = get_user(session, user)
         _touch(session, account.id)
-        rows = (
-            session.query(User)
-            .filter(User.id != account.id, User.active == 1)
-            .order_by(User.username)
-            .all()
-        )
+        blocked = _blocked_ids(session, account.id)
+        query = session.query(User).filter(User.id != account.id, User.active == 1)
+        if blocked:
+            query = query.filter(~User.id.in_(blocked))
+        rows = query.order_by(User.username).all()
         return {
             "people": [_person_dto(session, row, account.id) for row in rows],
             "me": _person_dto(session, account, account.id),
@@ -489,10 +611,11 @@ def friends(user: str = Depends(verify)) -> dict[str, Any]:
             )
             .all()
         ]
+        blocked = _blocked_ids(session, account.id)
         result = []
         for user_id in ids:
             row = session.query(User).get(user_id)
-            if row and row.active:
+            if row and row.active and user_id not in blocked:
                 result.append(_person_dto(session, row, account.id))
         return {"friends": result}
 
@@ -506,6 +629,8 @@ def friend_request(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="That's you")
         if not other.active:
             raise HTTPException(status_code=404, detail="User not found")
+        if _is_blocked(session, account.id, other.id):
+            raise HTTPException(status_code=400, detail="User is blocked")
         state = _friend_state(session, account.id, other.id)
         if state in ("friend", "outgoing", "incoming"):
             # Requests are idempotent and only the recipient accepts. Auto-
@@ -527,6 +652,8 @@ def friend_accept(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
         account = get_user(session, user)
         find_user(session, user_id)
+        if _is_blocked(session, account.id, user_id):
+            raise HTTPException(status_code=400, detail="User is blocked")
         row = (
             session.query(Friendship)
             .filter_by(requester_id=user_id, addressee_id=account.id, status="pending")
@@ -563,6 +690,73 @@ def friend_remove(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         return {"ok": True}
 
 
+# ------------------------------------------------------------------- blocks
+
+
+@router.post("/api/social/users/{user_id}/block")
+def block_user(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        other = find_user(session, user_id)
+        if other.id == account.id:
+            raise HTTPException(status_code=400, detail="That's you")
+        if not _is_blocked(session, account.id, other.id):
+            session.add(
+                Block(
+                    blocker_id=account.id,
+                    blocked_id=other.id,
+                    created_at=_now(),
+                )
+            )
+            # autoflush=False: make the new block visible to later queries.
+            session.flush()
+        return {"ok": True}
+
+
+@router.delete("/api/social/users/{user_id}/block")
+def unblock_user(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        find_user(session, user_id)
+        # Unblocking is one-way: only this account's own block is removed.
+        # Any block the other person placed on us must stay in place.
+        session.query(Block).filter(
+            Block.blocker_id == account.id, Block.blocked_id == user_id
+        ).delete(synchronize_session=False)
+        return {"ok": True}
+
+
+@router.get("/api/social/blocks")
+def list_blocks(user: str = Depends(verify)) -> dict[str, Any]:
+    """Accounts blocked by the current user, with just enough data to list them."""
+    with session_scope() as session:
+        account = get_user(session, user)
+        rows = (
+            session.query(Block)
+            .filter_by(blocker_id=account.id)
+            .order_by(Block.id)
+            .all()
+        )
+        users = []
+        for row in rows:
+            other = session.query(User).get(row.blocked_id)
+            if other is None:
+                continue
+            profile = _profile(session, other.id)
+            private = not _can_see(session, account.id, other.id, profile)
+            users.append(
+                {
+                    "id": other.id,
+                    "username": other.username,
+                    "display_name": profile.display_name,
+                    "avatar_url": ""
+                    if private or not profile.avatar
+                    else f"/api/social/avatar/{other.id}",
+                }
+            )
+        return {"users": users}
+
+
 # -------------------------------------------------------------------- rooms
 
 
@@ -575,6 +769,8 @@ def open_dm(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="That's you")
         if not other.active:
             raise HTTPException(status_code=404, detail="User not found")
+        if _is_blocked(session, account.id, other.id):
+            raise HTTPException(status_code=400, detail="User is blocked")
         low, high = sorted((account.id, other.id))
         key = f"{low}:{high}"
         room = session.query(ChatRoom).filter_by(dm_key=key).first()
@@ -603,12 +799,21 @@ def rooms(user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
         account = get_user(session, user)
         _touch(session, account.id)
+        blocked = _blocked_ids(session, account.id)
         room_ids = [
             row.room_id
             for row in session.query(RoomMember)
             .filter_by(user_id=account.id)
             .all()
         ]
+        if blocked:
+            shared = {
+                row.room_id
+                for row in session.query(RoomMember)
+                .filter(RoomMember.user_id.in_(blocked))
+                .all()
+            }
+            room_ids = [room_id for room_id in room_ids if room_id not in shared]
         found = [
             _room_dto(session, room, account.id)
             for room in session.query(ChatRoom)
@@ -633,6 +838,7 @@ def create_room(body: RoomCreate, user: str = Depends(verify)) -> dict[str, Any]
         session.add(room)
         session.flush()
         session.add(RoomMember(room_id=room.id, user_id=account.id, last_read=0))
+        session.flush()
         return _room_dto(session, room, account.id)
 
 
@@ -643,6 +849,18 @@ def join_room(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         room = session.query(ChatRoom).get(room_id)
         if room is None or room.is_dm:
             raise HTTPException(status_code=404, detail="Room not found")
+        blocked = _blocked_ids(session, account.id)
+        if blocked:
+            clash = (
+                session.query(RoomMember.id)
+                .filter(
+                    RoomMember.room_id == room_id,
+                    RoomMember.user_id.in_(blocked),
+                )
+                .first()
+            )
+            if clash is not None:
+                raise HTTPException(status_code=400, detail="Blocked member in room")
         existing = (
             session.query(RoomMember)
             .filter_by(room_id=room_id, user_id=account.id)
@@ -650,6 +868,7 @@ def join_room(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         )
         if existing is None:
             session.add(RoomMember(room_id=room_id, user_id=account.id))
+            session.flush()
         return _room_dto(session, room, account.id)
 
 
@@ -658,6 +877,7 @@ def room_members(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
         account = get_user(session, user)
         _member(session, room_id, account.id)
+        _ensure_room_unblocked(session, room_id, account.id)
         ids = [
             row.user_id
             for row in session.query(RoomMember).filter_by(room_id=room_id).all()
@@ -670,11 +890,94 @@ def room_members(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         return {"members": result}
 
 
+def _oldest_member(session: Session, room_id: int, exclude: int) -> RoomMember | None:
+    return (
+        session.query(RoomMember)
+        .filter(RoomMember.room_id == room_id, RoomMember.user_id != exclude)
+        .order_by(RoomMember.joined_at, RoomMember.id)
+        .first()
+    )
+
+
+@router.post("/api/social/rooms/{room_id}/leave")
+def leave_room(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        room = session.query(ChatRoom).get(room_id)
+        if room is None:
+            raise HTTPException(status_code=404, detail="Room not found")
+        mine = _member(session, room_id, account.id)
+        if room.created_by == account.id:
+            successor = _oldest_member(session, room_id, account.id)
+            if successor is None:
+                raise HTTPException(
+                    status_code=400, detail="Owner cannot leave an empty room"
+                )
+            room.created_by = successor.user_id
+        session.delete(mine)
+        session.query(TypingState).filter_by(
+            room_id=room_id, user_id=account.id
+        ).delete(synchronize_session=False)
+        return {"ok": True}
+
+
+@router.post("/api/social/rooms/{room_id}/members/{user_id}/kick")
+def kick_member(
+    room_id: int, user_id: int, user: str = Depends(verify)
+) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        room = session.query(ChatRoom).get(room_id)
+        if room is None:
+            raise HTTPException(status_code=404, detail="Room not found")
+        _member(session, room_id, account.id)
+        if user_id == account.id:
+            raise HTTPException(status_code=400, detail="Cannot kick yourself")
+        if _room_role(session, room, account.id) not in ("owner", "mod"):
+            raise HTTPException(status_code=403, detail="Moderation required")
+        target = _member(session, room_id, user_id)
+        session.delete(target)
+        session.query(TypingState).filter_by(
+            room_id=room_id, user_id=user_id
+        ).delete(synchronize_session=False)
+        if room.created_by == user_id:
+            successor = _oldest_member(session, room_id, user_id)
+            if successor is not None:
+                room.created_by = successor.user_id
+        return {"ok": True}
+
+
+@router.post("/api/social/rooms/{room_id}/typing")
+def set_typing(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        _member(session, room_id, account.id)
+        _ensure_room_unblocked(session, room_id, account.id)
+        row = (
+            session.query(TypingState)
+            .filter_by(room_id=room_id, user_id=account.id)
+            .first()
+        )
+        if row is None:
+            session.add(
+                TypingState(
+                    room_id=room_id,
+                    user_id=account.id,
+                    expires_at=_now() + _TYPING_TTL_SECONDS,
+                )
+            )
+        else:
+            row.expires_at = _now() + _TYPING_TTL_SECONDS
+        session.flush()
+        return {"ok": True}
+
+
 @router.post("/api/social/rooms/{room_id}/read")
 def mark_read(room_id: int, user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
         account = get_user(session, user)
         member = _member(session, room_id, account.id)
+        _ensure_room_unblocked(session, room_id, account.id)
         latest = (
             session.query(func.max(ChatMessage.id))
             .filter_by(room_id=room_id)
@@ -689,13 +992,24 @@ def messages(
     room_id: int,
     before: int | None = None,
     limit: int = 50,
+    q: str | None = None,
     user: str = Depends(verify),
 ) -> dict[str, Any]:
     limit = max(1, min(limit, 100))
     with session_scope() as session:
         account = get_user(session, user)
         _member(session, room_id, account.id)
+        _ensure_room_unblocked(session, room_id, account.id)
         query = session.query(ChatMessage).filter_by(room_id=room_id)
+        if q is not None:
+            if len(q) > _MAX_SEARCH_QUERY:
+                raise HTTPException(status_code=422, detail="Search query too long")
+            # Search is deliberately case-insensitive and capped at 50 hits.
+            # Escape LIKE wildcards: '%' and '_' must match literally.
+            query = query.filter(
+                ChatMessage.body.ilike(f"%{_escape_like(q)}%", escape=_LIKE_ESCAPE)
+            )
+            limit = 50
         if before is not None:
             query = query.filter(ChatMessage.id < before)
         rows = query.order_by(ChatMessage.id.desc()).limit(limit).all()
@@ -713,6 +1027,13 @@ def send_message(
     with session_scope() as session:
         account = get_user(session, user)
         member = _member(session, room_id, account.id)
+        _ensure_room_unblocked(session, room_id, account.id)
+        parent_id: int | None = None
+        if body.parent_id is not None:
+            parent = session.query(ChatMessage).get(body.parent_id)
+            if parent is None or parent.room_id != room_id:
+                raise HTTPException(status_code=400, detail="Invalid parent message")
+            parent_id = parent.id
         kind = body.kind.strip().lower()
         if kind not in {"text", "track"}:
             raise HTTPException(status_code=400, detail="Unknown message type")
@@ -733,6 +1054,7 @@ def send_message(
             body=text,
             kind=kind,
             track_id=track_id,
+            parent_id=parent_id,
             created_at=_now(),
         )
         session.add(message)
@@ -754,6 +1076,7 @@ def react(
         if message is None:
             raise HTTPException(status_code=404, detail="Message not found")
         _member(session, message.room_id, account.id)
+        _ensure_room_unblocked(session, message.room_id, account.id)
         existing = (
             session.query(MessageReaction)
             .filter_by(message_id=message_id, user_id=account.id, emoji=emoji)
@@ -784,6 +1107,34 @@ def delete_message(message_id: int, user: str = Depends(verify)) -> dict[str, An
             raise HTTPException(status_code=404, detail="Message not found")
         if message.sender_id != account.id:
             raise HTTPException(status_code=403, detail="Not your message")
+        _ensure_room_unblocked(session, message.room_id, account.id)
         message.deleted = 1
         message.body = ""
+        return {"ok": True}
+
+
+@router.post("/api/social/messages/{message_id}/read")
+def read_message(message_id: int, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        message = session.query(ChatMessage).get(message_id)
+        if message is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        member = _member(session, message.room_id, account.id)
+        _ensure_room_unblocked(session, message.room_id, account.id)
+        existing = (
+            session.query(MessageReceipt)
+            .filter_by(message_id=message_id, user_id=account.id)
+            .first()
+        )
+        if existing is None:
+            session.add(
+                MessageReceipt(
+                    message_id=message_id,
+                    user_id=account.id,
+                    created_at=_now(),
+                )
+            )
+            session.flush()
+        member.last_read = max(member.last_read, message.id)
         return {"ok": True}

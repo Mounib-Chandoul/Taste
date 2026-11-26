@@ -35,7 +35,7 @@ talks to the FastAPI backend over your LAN and caches the library locally.
 cd app
 flutter pub get
 flutter run                   # server must be running
-flutter build web --release   # output in build/web
+flutter build web --release --base-href=/player/   # output in build/web
 flutter build apk             # output in build/app/outputs/flutter-apk
 ```
 
@@ -72,7 +72,7 @@ enables cleartext traffic and the required foreground-service permissions.
 ```powershell
 flutter test
 flutter analyze --no-fatal-infos
-flutter build web --release
+flutter build web --release --base-href=/player/
 ```
 
 See the [root README](../README.md) for server setup and [music tagging tips](../server/MUSIC_SETUP.md).

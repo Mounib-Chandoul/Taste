@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api.dart';
+import '../../data/models/models.dart';
 import '../../data/repositories/backend_music_repository.dart';
 import '../app_router.dart';
 import 'app_providers.dart';
@@ -115,6 +117,51 @@ BackendSession _installSession(
   return session;
 }
 
+/// Loads the queue and position the user left on another device. It never
+/// starts playback automatically; the user presses play when ready.
+Future<void> _restorePlayback(WidgetRef ref) async {
+  final session = ref.read(backendSessionProvider);
+  if (session == null) return;
+  try {
+    final playback = await session.api.playback();
+    final ids = (playback['queue'] as List<dynamic>? ?? [])
+        .whereType<num>()
+        .map((e) => e.toInt())
+        .toList();
+    if (ids.isEmpty) return;
+    // The cached library may predate tracks added on the other device. Refresh
+    // once, otherwise a saved queue would silently lose those songs.
+    if (ids.any((id) => session.repository.pixelTrackForRealId(id) == null)) {
+      final fresh = await session.api.library();
+      session.repository.updateLibrary(fresh);
+      try {
+        await ref.read(libraryStoreProvider).saveLibrary(fresh);
+      } catch (_) {}
+      _invalidateLibrary(ref);
+    }
+    final tracks = <Track>[];
+    final originalPositions = <int>[];
+    for (var i = 0; i < ids.length; i++) {
+      final track = session.repository.pixelTrackForRealId(ids[i]);
+      if (track == null) continue;
+      tracks.add(track);
+      originalPositions.add(i);
+    }
+    if (tracks.isEmpty) return;
+    final savedIndex = (playback['index'] as num?)?.toInt() ?? 0;
+    var restoredIndex = originalPositions.indexWhere((p) => p >= savedIndex);
+    if (restoredIndex < 0) restoredIndex = tracks.length - 1;
+    final position = Duration(
+      milliseconds: (playback['position_ms'] as num?)?.toInt() ?? 0,
+    );
+    await ref.read(audioPlayerServiceProvider).restoreQueue(
+          tracks,
+          index: restoredIndex,
+          position: position,
+        );
+  } catch (_) {}
+}
+
 /// Persists a freshly authenticated session and primes the offline cache.
 Future<BackendSession> saveSession(
   WidgetRef ref, {
@@ -147,6 +194,7 @@ Future<BackendSession> saveSession(
   try {
     await ref.read(libraryStoreProvider).saveLibrary(library);
   } catch (_) {}
+  unawaited(_restorePlayback(ref));
   return session;
 }
 
@@ -199,7 +247,7 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
     await api.ensureMediaToken();
 
     await store.saveLibrary(library);
-    return _installSession(
+    final restored = _installSession(
       ref,
       api: api,
       username: username,
@@ -207,6 +255,8 @@ Future<BackendSession?> restoreSession(WidgetRef ref) async {
       library: library,
       playlists: playlists,
     );
+    unawaited(_restorePlayback(ref));
+    return restored;
   } on AuthException {
     await _clearPrefs();
     return null;

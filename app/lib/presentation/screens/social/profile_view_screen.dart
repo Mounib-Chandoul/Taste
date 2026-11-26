@@ -41,6 +41,7 @@ class ProfileViewScreen extends ConsumerWidget {
           final accent = socialColor(person.accent, colors.accent);
           final banner = socialColor(person.banner, colors.cardElevated);
           final isFriend = person.friendState == 'friend';
+          final isMe = ref.watch(backendSessionProvider)?.account.id == userId;
 
           Future<void> act(
               int key, Future<void> Function() call, String done) async {
@@ -52,6 +53,7 @@ class ProfileViewScreen extends ConsumerWidget {
                 // ref.invalidate throws once this widget leaves the tree.
                 ref.invalidate(socialPeopleProvider);
                 ref.invalidate(friendsProvider);
+                ref.invalidate(blockedUsersProvider);
                 ref.invalidate(roomsProvider);
                 ScaffoldMessenger.of(context)
                     .showSnackBar(SnackBar(content: Text(done)));
@@ -167,6 +169,19 @@ class ProfileViewScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 18),
+              if (!isMe && !person.blocked)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: PixelButton.label(
+                    label: 'BLOCK USER',
+                    color: colors.cardElevated,
+                    borderColor: colors.red,
+                    textColor: colors.red,
+                    onTap: () => act(person.id * 3 + 3,
+                        () => api.blockUser(person.id), 'User blocked'),
+                  ),
+                ),
+              if (!isMe) const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(

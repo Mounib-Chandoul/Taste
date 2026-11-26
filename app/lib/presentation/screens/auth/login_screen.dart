@@ -8,6 +8,7 @@ import '../../../api.dart';
 import '../../../build_config.dart';
 import '../../../core/core.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/chat_invites.dart';
 import '../../providers/session_actions.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -26,6 +27,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _error;
 
   final _serverFocus = FocusNode();
+  late final TextEditingController _serverCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    // An invite link can prefill the server; otherwise use the build default.
+    _serverCtrl = TextEditingController(
+      text: ref.read(serverPrefillProvider) ?? initialServerUrl,
+    );
+  }
 
   @override
   void dispose() {
@@ -37,10 +48,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _serverFocus.dispose();
     super.dispose();
   }
-
-  // Hosted builds arrive ready to connect to the owner's server; self-hosted
-  // builds start blank for the person's own PC address.
-  final _serverCtrl = TextEditingController(text: initialServerUrl);
 
   Future<void> _submit() async {
     final user = _userCtrl.text.trim();
@@ -90,7 +97,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (!mounted) return;
       ref.read(pixelUsernameProvider.notifier).state = user;
       ref.read(pixelAuthProvider.notifier).state = true;
-      context.go('/');
+      final invite = await takePendingChatInvite();
+      if (!mounted) return;
+      if (invite != null &&
+          (invite.server.isEmpty || sameServer(invite.server, server))) {
+        context.go(invite.route);
+      } else {
+        context.go('/');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'error: ${e.toString()}');

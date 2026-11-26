@@ -424,6 +424,37 @@ class ServerApi {
     _guard(resp);
   }
 
+  // ------------------------------------------------- history & playback sync
+
+  Future<void> recordPlay(int realTrackId) async {
+    await _json('POST', '/api/play', body: {'track_id': realTrackId});
+  }
+
+  Future<List<Map<String, dynamic>>> playHistory() async {
+    final data = await _json('GET', '/api/history');
+    return (data['plays'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList(growable: false);
+  }
+
+  Future<Map<String, dynamic>> recommendations() =>
+      _json('GET', '/api/recommendations');
+
+  Future<Map<String, dynamic>> playback() => _json('GET', '/api/playback');
+
+  Future<void> savePlayback({
+    required List<int> queue,
+    required int index,
+    required int positionMs,
+  }) async {
+    await _json('PUT', '/api/playback', body: {
+      'queue': queue,
+      'index': index,
+      'position_ms': positionMs,
+    });
+  }
+
   // ---------------------------------------------------------------- social
 
   /// All social routes return 200 with a JSON object, so one helper covers
@@ -526,6 +557,20 @@ class ServerApi {
   Future<void> friendRemove(int userId) =>
       _json('DELETE', '/api/social/friends/$userId');
 
+  Future<void> blockUser(int userId) =>
+      _json('POST', '/api/social/users/$userId/block');
+
+  Future<void> unblockUser(int userId) =>
+      _json('DELETE', '/api/social/users/$userId/block');
+
+  Future<List<SocialProfile>> blockedUsers() async {
+    final data = await _json('GET', '/api/social/blocks');
+    return (data['users'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => SocialProfile.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
   // -- rooms & messages
 
   Future<ChatRoom> openDm(int userId) =>
@@ -546,6 +591,15 @@ class ServerApi {
   Future<ChatRoom> joinRoom(int roomId) async =>
       ChatRoom.fromJson(await _json('POST', '/api/social/rooms/$roomId/join'));
 
+  Future<void> leaveRoom(int roomId) =>
+      _json('POST', '/api/social/rooms/$roomId/leave');
+
+  Future<void> kickMember(int roomId, int userId) =>
+      _json('POST', '/api/social/rooms/$roomId/members/$userId/kick');
+
+  Future<void> sendTyping(int roomId) =>
+      _json('POST', '/api/social/rooms/$roomId/typing');
+
   Future<List<SocialProfile>> roomMembers(int roomId) async {
     final data = await _json('GET', '/api/social/rooms/$roomId/members');
     return (data['members'] as List<dynamic>? ?? [])
@@ -557,10 +611,21 @@ class ServerApi {
   Future<void> markRead(int roomId) =>
       _json('POST', '/api/social/rooms/$roomId/read');
 
-  Future<List<ChatMessage>> messages(int roomId, {int? before}) async {
-    final path = before == null
+  Future<void> markMessageRead(int messageId) =>
+      _json('POST', '/api/social/messages/$messageId/read');
+
+  Future<List<ChatMessage>> messages(
+    int roomId, {
+    int? before,
+    String? query,
+  }) async {
+    final params = <String, String>{
+      if (before != null) 'before': '$before',
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+    };
+    final path = params.isEmpty
         ? '/api/social/rooms/$roomId/messages'
-        : '/api/social/rooms/$roomId/messages?before=$before';
+        : '/api/social/rooms/$roomId/messages?${params.entries.map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}').join('&')}';
     final data = await _json('GET', path);
     return (data['messages'] as List<dynamic>? ?? [])
         .whereType<Map>()
@@ -572,11 +637,13 @@ class ServerApi {
     int roomId,
     String body, {
     int? trackId,
+    int? parentId,
   }) async {
     final payload = <String, dynamic>{
       'body': body,
       'kind': trackId == null ? 'text' : 'track',
       if (trackId != null) 'track_id': trackId,
+      if (parentId != null) 'parent_id': parentId,
     };
     return ChatMessage.fromJson(await _json(
       'POST',

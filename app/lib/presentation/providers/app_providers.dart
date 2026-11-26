@@ -105,6 +105,12 @@ final friendsProvider = FutureProvider<List<SocialProfile>>((ref) async {
   return api.friends();
 });
 
+final blockedUsersProvider = FutureProvider<List<SocialProfile>>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const [];
+  return api.blockedUsers();
+});
+
 /// Channels + DMs, newest activity first. Polled by the Social tab.
 final roomsProvider = FutureProvider<List<ChatRoom>>((ref) async {
   final api = ref.watch(socialApiProvider);
@@ -124,6 +130,20 @@ final roomMembersProvider =
   final api = ref.watch(socialApiProvider);
   if (api == null) return const [];
   return api.roomMembers(roomId);
+});
+
+/// Used by the Social tab badge so unread DMs/channels are visible from Home.
+final socialUnreadProvider = Provider<int>((ref) {
+  final rooms = ref.watch(roomsProvider).asData?.value ?? const <ChatRoom>[];
+  return rooms.fold<int>(0, (sum, room) => sum + room.unread);
+});
+
+/// Real recommendations come from the server's per-user play history.
+final recommendationsProvider =
+    FutureProvider<Map<String, dynamic>>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const {'tracks': <int>[], 'reason': ''};
+  return api.recommendations();
 });
 
 /// Reads the phone's own downloaded music. A backend session is NOT required
@@ -158,6 +178,15 @@ final localTracksProvider = Provider<List<Track>>((ref) {
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
   final session = ref.watch(backendSessionProvider);
   final service = JustAudioPlayerService(
+    onTrackPlayed: (track) {
+      final realId = session?.repository.realIdForPixelTrack(track.id);
+      if (realId == null || realId <= 0) return;
+      unawaited(session!.api
+          .recordPlay(realId)
+          .then((_) => ref.invalidate(recommendationsProvider))
+          .catchError((_) {}));
+    },
+    onStateChanged: (state) => ref.read(playbackSyncProvider).onState(state),
     sourceResolver: (track) async {
       // 1. Music already on the phone.
       if (track.id.startsWith('local:')) {
@@ -217,6 +246,80 @@ final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
 final audioSnapshotProvider = StreamProvider<AudioPlayerSnapshot>((ref) {
   final audio = ref.watch(audioPlayerServiceProvider);
   return audio.stream;
+});
+
+/// Keeps the current queue/position on the user's own server so playback can
+/// continue on another device. Writes are throttled and never block the player.
+class PlaybackSync {
+  PlaybackSync(this._ref);
+
+  final Ref _ref;
+  Timer? _timer;
+  Map<String, dynamic>? _pending;
+  String? _lastSignature;
+  bool _flushing = false;
+
+  void onState(AudioPlayerSnapshot state) {
+    if (state.queue.isEmpty || state.currentIndex < 0) return;
+    final session = _ref.read(backendSessionProvider);
+    if (session == null) return;
+    final ids = <int>[];
+    int? serverIndex;
+    for (var i = 0; i < state.queue.length && ids.length < 2000; i++) {
+      final id = session.repository.realIdForPixelTrack(state.queue[i].id);
+      if (id == null || id <= 0) continue; // device-only tracks stay local
+      if (i == state.currentIndex) serverIndex = ids.length;
+      ids.add(id);
+    }
+    // A device-only track can't be represented on another device; leave the
+    // last valid server queue in place instead of overwriting it with nothing.
+    if (serverIndex == null || ids.isEmpty) return;
+    final signature = '${ids.join(',')}|$serverIndex|'
+        '${state.position.inSeconds}';
+    if (signature == _lastSignature) return;
+    _pending = {
+      'queue': ids,
+      'index': serverIndex,
+      'position_ms': state.position.inMilliseconds,
+    };
+  }
+
+  Future<void> flush() async {
+    final payload = _pending;
+    if (payload == null || _flushing) return;
+    final api = _ref.read(backendSessionProvider)?.api;
+    if (api == null) return;
+    _flushing = true;
+    _pending = null;
+    try {
+      await api.savePlayback(
+        queue: (payload['queue'] as List<int>),
+        index: payload['index'] as int,
+        positionMs: payload['position_ms'] as int,
+      );
+      _lastSignature = '${(payload['queue'] as List<int>).join(',')}|'
+          '${payload['index']}|${(payload['position_ms'] as int) ~/ 1000}';
+    } catch (_) {
+      // A transient offline failure must never interrupt playback.
+      _pending = payload;
+    } finally {
+      _flushing = false;
+    }
+  }
+
+  void tick() => unawaited(flush());
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+  }
+}
+
+final playbackSyncProvider = Provider<PlaybackSync>((ref) {
+  final sync = PlaybackSync(ref);
+  sync._timer = Timer.periodic(const Duration(seconds: 5), (_) => sync.tick());
+  ref.onDispose(sync.dispose);
+  return sync;
 });
 
 /// Android 13+ hides the media notification until the user grants POST_NOTIFICATIONS.
@@ -475,7 +578,7 @@ class ThemeController extends Notifier<ThemeConfig> {
         final value = prefs.getInt(colorKey(key));
         if (value != null) overrides[key] = Color(value);
       }
-      final defaults = ThemeConfig.defaults;
+      const defaults = ThemeConfig.defaults;
       return ThemeConfig(
         preset: preset,
         accent:
@@ -576,6 +679,9 @@ final shellTabProvider = StateProvider<int>((ref) => 0);
 
 /// Search screen query (terminal input).
 final searchQueryProvider = StateProvider<String>((ref) => '');
+
+/// Prefilled by invite deep links so a friend lands on the right server.
+final serverPrefillProvider = StateProvider<String?>((ref) => null);
 
 /// Mock auth state for the Pixel UI flow (splash/login -> shell).
 final pixelAuthProvider = StateProvider<bool>((ref) => false);

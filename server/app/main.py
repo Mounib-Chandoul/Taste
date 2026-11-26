@@ -8,6 +8,7 @@ revalidation, genres, and playlist ordering.
 from __future__ import annotations
 
 import asyncio
+import json
 import mimetypes
 import os
 import re
@@ -18,7 +19,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, conint, model_validator
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
@@ -26,7 +27,15 @@ from .auth import issue_media_token, issue_token, login as auth_login
 from .auth import revoke, verify, verify_admin, verify_flexible
 from .config import COVERS_DIR, MUSIC_DIR, PORTAL_WEB_DIR, SCAN_ON_START, WEB_DIR
 from .db import get_db, get_meta, init_db, session_scope
-from .models import Album, Playlist, PlaylistTrack, Track, User
+from .models import (
+    Album,
+    PlaybackState,
+    PlayHistory,
+    Playlist,
+    PlaylistTrack,
+    Track,
+    User,
+)
 from .portal import router as portal_router
 from .scanner import ensure_cover_path, is_scanning, scan_library
 from .security import SecurityMiddleware
@@ -46,6 +55,8 @@ from .users import (
 )
 
 CHUNK = 64 * 1024
+_MAX_PLAYBACK_QUEUE = 2000
+_MAX_POSITION_MS = 24 * 60 * 60 * 1000  # one day, in milliseconds
 
 MIME = {
     ".mp3": "audio/mpeg",
@@ -513,6 +524,203 @@ def search(q: str = "", limit: int = 30, user: str = Depends(verify)):
                 artists.append({"name": name, "track_count": int(counts.get(name, 0))})
 
         return {"query": q, "tracks": tracks, "albums": albums, "artists": artists}
+
+
+# ------------------------------------------------- history / recommendations
+
+
+class PlayBody(BaseModel):
+    track_id: int
+
+
+class PlaybackBody(BaseModel):
+    queue: list[conint(strict=True, gt=0)] = Field(
+        default_factory=list, max_length=_MAX_PLAYBACK_QUEUE
+    )
+    index: int = Field(default=0, ge=0)
+    position_ms: int = Field(default=0, ge=0, le=_MAX_POSITION_MS)
+
+    @model_validator(mode="after")
+    def _index_within_queue(self) -> "PlaybackBody":
+        if self.queue:
+            if self.index >= len(self.queue):
+                raise ValueError("Playback index outside the queue")
+        elif self.index != 0:
+            raise ValueError("Playback index must be 0 when the queue is empty")
+        return self
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _playback_dto(state: PlaybackState | None) -> dict[str, Any]:
+    if state is None:
+        return {"queue": [], "index": 0, "position_ms": 0, "updated_at": 0}
+    try:
+        queue = [int(value) for value in json.loads(state.queue_json or "[]")]
+    except (TypeError, ValueError):
+        queue = []
+    return {
+        "queue": queue,
+        "index": state.index,
+        "position_ms": state.position_ms,
+        "updated_at": state.updated_at,
+    }
+
+
+@app.post("/api/play")
+def record_play(body: PlayBody, user: str = Depends(verify)) -> dict[str, Any]:
+    """Count one play. Unknown track IDs are silently ignored (offline sync)."""
+    with session_scope() as session:
+        account = get_user(session, user)
+        if session.get(Track, body.track_id) is None:
+            return {"ok": True}
+        row = (
+            session.query(PlayHistory)
+            .filter_by(user_id=account.id, track_id=body.track_id)
+            .first()
+        )
+        now = _now_ms()
+        if row is None:
+            session.add(
+                PlayHistory(
+                    user_id=account.id,
+                    track_id=body.track_id,
+                    play_count=1,
+                    last_played_at=now,
+                )
+            )
+            session.flush()
+        else:
+            row.play_count += 1
+            row.last_played_at = now
+        return {"ok": True}
+
+
+@app.get("/api/history")
+def play_history(user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        rows = (
+            session.query(PlayHistory)
+            .filter_by(user_id=account.id)
+            .order_by(PlayHistory.last_played_at.desc(), PlayHistory.id.desc())
+            .limit(100)
+            .all()
+        )
+        return {
+            "plays": [
+                {
+                    "track_id": row.track_id,
+                    "play_count": row.play_count,
+                    "last_played_at": row.last_played_at,
+                }
+                for row in rows
+            ]
+        }
+
+
+@app.get("/api/recommendations")
+def recommendations(user: str = Depends(verify)) -> dict[str, Any]:
+    """Library-only picks driven by the listener's own play history."""
+    with session_scope() as session:
+        account = get_user(session, user)
+        tracks = session.query(Track).all()
+        if not tracks:
+            return {"tracks": [], "reason": "Your library is empty"}
+        history = (
+            session.query(PlayHistory)
+            .filter_by(user_id=account.id)
+            .order_by(PlayHistory.last_played_at.desc())
+            .all()
+        )
+        if not history:
+            picked = (
+                session.query(Track.id).order_by(func.random()).limit(10).all()
+            )
+            return {
+                "tracks": [row[0] for row in picked],
+                "reason": "Discover something new from your library",
+            }
+
+        by_id = {track.id: track for track in tracks}
+        last_played = {row.track_id: row.last_played_at for row in history}
+        artist_score: dict[str, int] = {}
+        genre_score: dict[str, int] = {}
+        for row in history:
+            track = by_id.get(row.track_id)
+            if track is None:
+                continue
+            artist_score[track.artist] = (
+                artist_score.get(track.artist, 0) + row.play_count
+            )
+            if track.genre:
+                genre_score[track.genre] = (
+                    genre_score.get(track.genre, 0) + row.play_count
+                )
+        top_artists = [
+            name
+            for name, _ in sorted(
+                artist_score.items(), key=lambda item: (-item[1], item[0].lower())
+            )[:2]
+        ]
+        top_genres = [
+            name
+            for name, _ in sorted(
+                genre_score.items(), key=lambda item: (-item[1], item[0].lower())
+            )[:2]
+        ]
+        if not artist_score and not genre_score:
+            # History exists, but none of its tracks are in the library now.
+            picked = session.query(Track.id).order_by(func.random()).limit(10).all()
+            return {
+                "tracks": [row[0] for row in picked],
+                "reason": "Fresh picks from your library",
+            }
+
+        def rank(track: Track) -> tuple[int, int, int]:
+            if track.artist in top_artists:
+                bucket = 0
+            elif track.genre and track.genre in top_genres:
+                bucket = 1
+            else:
+                bucket = 2
+            # Never/seldom played tracks come first within each bucket.
+            return bucket, last_played.get(track.id, 0), track.id
+
+        picked_ids = [track.id for track in sorted(tracks, key=rank)[:10]]
+        labels = top_artists or top_genres
+        reason = (
+            f"Fresh tracks from artists you play most: {', '.join(labels)}"
+            if labels
+            else "Fresh picks from your library"
+        )
+        return {"tracks": picked_ids, "reason": reason}
+
+
+@app.get("/api/playback")
+def get_playback(user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        state = session.get(PlaybackState, account.id)
+        return _playback_dto(state)
+
+
+@app.put("/api/playback")
+def put_playback(body: PlaybackBody, user: str = Depends(verify)) -> dict[str, Any]:
+    with session_scope() as session:
+        account = get_user(session, user)
+        state = session.get(PlaybackState, account.id)
+        if state is None:
+            state = PlaybackState(user_id=account.id)
+            session.add(state)
+        state.queue_json = json.dumps(body.queue)
+        state.index = body.index
+        state.position_ms = body.position_ms
+        state.updated_at = _now_ms()
+        session.flush()
+        return {"ok": True}
 
 
 # ------------------------------------------------------------------- cover

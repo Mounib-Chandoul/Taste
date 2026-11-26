@@ -80,6 +80,24 @@ class MockAudioPlayerService implements AudioPlayerService {
   }
 
   @override
+  Future<void> restoreQueue(
+    List<Track> tracks, {
+    int index = 0,
+    Duration position = Duration.zero,
+  }) async {
+    if (tracks.isEmpty) return;
+    final idx = index.clamp(0, tracks.length - 1);
+    _emit(_state.copyWith(
+      currentTrack: tracks[idx],
+      queue: tracks,
+      currentIndex: idx,
+      position: position,
+      duration: tracks[idx].duration,
+      playing: false,
+    ));
+  }
+
+  @override
   Future<void> togglePlayPause() async {
     if (_state.currentTrack == null) return;
     if (_state.playing) {

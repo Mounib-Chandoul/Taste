@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../core/core.dart';
 import '../data/models/models.dart';
 import 'providers/app_providers.dart';
+import 'providers/chat_invites.dart';
 import 'screens/artist/artist_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/detail/collection_detail_screen.dart';
 import 'screens/now_playing/now_playing_screen.dart';
 import 'screens/settings/users_screen.dart';
 import 'screens/social/chat_room_screen.dart';
+import 'screens/social/join_chat_screen.dart';
 import 'screens/social/profile_editor_screen.dart';
 import 'screens/social/profile_view_screen.dart';
 import 'screens/social/qr_friend_screen.dart';
@@ -20,9 +22,43 @@ import 'shell/app_shell.dart';
 /// Single router instance so session helpers can navigate on 401/logout.
 final appRouter = createAppRouter();
 
+/// Guards the one-time pre-hash query check below. Flutter web's hash router
+/// cannot see `?s=...&r=...` before the '#', so we read Uri.base exactly once
+/// at startup and never let it redirect later /login or /chat routes again.
+bool _baseInviteHandled = false;
+
 GoRouter createAppRouter() {
   return GoRouter(
     initialLocation: '/splash',
+    redirect: (context, state) {
+      // Android custom-scheme links arrive as musiclab://chat?... . The web
+      // fallback puts the same query after Flutter's route hash:
+      // /player/#/?s=...&r=... . Older links with the query before the hash
+      // are still accepted once at startup via Uri.base. Remember the invite
+      // and start at Splash: it restores the session (or sends the user to
+      // login) before the join happens. No auth guard lives here by design.
+      if (!_baseInviteHandled) {
+        _baseInviteHandled = true;
+        final baseQ = Uri.base.queryParameters;
+        final baseRoom = int.tryParse(baseQ['r'] ?? '') ?? 0;
+        if (baseRoom > 0 && baseQ.containsKey('s')) {
+          rememberChatInvite(baseQ['s'] ?? '', baseRoom);
+          return '/splash';
+        }
+      }
+      final q = state.uri.queryParameters;
+      final room = int.tryParse(q['r'] ?? '') ?? 0;
+      final isAppLink = state.uri.scheme == 'musiclab' &&
+          state.uri.host == 'chat' &&
+          room > 0;
+      final isWebLink =
+          state.uri.path != '/join-chat' && room > 0 && q.containsKey('s');
+      if ((isAppLink || isWebLink) && state.uri.path != '/splash') {
+        rememberChatInvite(q['s'] ?? '', room);
+        return '/splash';
+      }
+      return null;
+    },
     routes: [
       GoRoute(
         path: '/splash',
@@ -57,6 +93,13 @@ GoRouter createAppRouter() {
         path: '/chat/:roomId',
         builder: (context, state) => ChatRoomScreen(
           roomId: int.tryParse(state.pathParameters['roomId'] ?? '') ?? 0,
+        ),
+      ),
+      GoRoute(
+        path: '/join-chat',
+        builder: (context, state) => JoinChatScreen(
+          server: state.uri.queryParameters['s'] ?? '',
+          roomId: int.tryParse(state.uri.queryParameters['r'] ?? '') ?? 0,
         ),
       ),
       GoRoute(

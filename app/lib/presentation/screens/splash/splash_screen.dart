@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/core.dart';
+import '../../providers/app_providers.dart';
+import '../../providers/chat_invites.dart';
 import '../../providers/session_actions.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -54,9 +56,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Future<void> _doRestore() async {
     final session = await restoreSession(ref);
     if (!mounted) return;
+    final invite = await loadPendingChatInvite();
+    if (!mounted) return;
     if (session != null) {
-      context.go('/');
+      if (invite != null) {
+        await clearPendingChatInvite();
+        if (!mounted) return;
+        context.go(invite.route);
+      } else {
+        context.go('/');
+      }
     } else {
+      // Keep the invite waiting in prefs; LoginScreen consumes it after auth.
+      if (invite != null && invite.server.isNotEmpty) {
+        ref.read(serverPrefillProvider.notifier).state = invite.server;
+      }
       context.go('/login');
     }
   }

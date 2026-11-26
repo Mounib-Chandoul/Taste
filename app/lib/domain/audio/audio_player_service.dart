@@ -74,6 +74,14 @@ abstract class AudioPlayerService {
 
   Future<void> playTrack(Track track, {List<Track>? queue, int? index});
   Future<void> playQueue(List<Track> tracks, {int startIndex = 0});
+
+  /// Restores a synced queue without starting playback.
+  Future<void> restoreQueue(
+    List<Track> tracks, {
+    int index = 0,
+    Duration position = Duration.zero,
+  });
+
   Future<void> togglePlayPause();
   Future<void> pause();
   Future<void> resume();
