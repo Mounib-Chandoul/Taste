@@ -20,46 +20,136 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
+class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
+    with WidgetsBindingObserver {
   final _composer = TextEditingController();
   final _scroll = ScrollController();
   Timer? _poll;
   bool _sending = false;
+  int? _busyMessageId;
   String? _error;
-  int _lastCount = -1;
+  List<ChatMessage> _older = [];
+  bool _loadingOlder = false;
+  bool _hasOlder = true;
+  // Track the last message ID, not the count: the server caps a room at 50
+  // messages, so length stops changing once a room is busy.
+  int? _lastMessageId;
+  bool _atBottom = true;
+  bool _hasNewer = false;
 
   @override
   void initState() {
     super.initState();
-    final api = ref.read(socialApiProvider);
-    if (api != null) unawaited(api.markRead(widget.roomId));
+    WidgetsBinding.instance.addObserver(this);
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final atBottom = pos.pixels >= pos.maxScrollExtent - 80;
+      if (atBottom != _atBottom) {
+        setState(() {
+          _atBottom = atBottom;
+          if (atBottom) _hasNewer = false;
+        });
+      }
+    });
+    _markRead();
+    _startPolling();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _startPolling();
+    }
+  }
+
+  void _startPolling() {
+    if (_poll != null) return;
     // Short polling gives a live feel without opening a second port or
     // requiring a persistent connection through the Funnel.
     _poll = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted) return;
       ref.invalidate(messagesProvider(widget.roomId));
-      if (api != null) unawaited(api.markRead(widget.roomId));
+      _markRead();
     });
+  }
+
+  Future<void> _markRead() async {
+    final api = ref.read(socialApiProvider);
+    if (api == null) return;
+    try {
+      await api.markRead(widget.roomId);
+    } catch (_) {
+      // A failed read receipt must never become an uncaught zone error.
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  /// The server returns the newest 50 messages. Page backwards on demand so
+  /// old conversations stay reachable without loading everything at once.
+  Future<void> _loadOlder(int beforeId) async {
+    final api = ref.read(socialApiProvider);
+    if (api == null || _loadingOlder || !_hasOlder || !mounted) return;
+    setState(() => _loadingOlder = true);
+    final previousOffset = _scroll.hasClients ? _scroll.offset : 0.0;
+    try {
+      final page = await api.messages(widget.roomId, before: beforeId);
+      if (!mounted) return;
+      if (page.isEmpty) {
+        setState(() => _hasOlder = false);
+        return;
+      }
+      setState(() {
+        final known = _older.map((m) => m.id).toSet();
+        known.addAll((ref.read(messagesProvider(widget.roomId)).asData?.value ??
+                const <ChatMessage>[])
+            .map((m) => m.id));
+        final fresh = page.where((m) => !known.contains(m.id)).toList();
+        _older = [...fresh, ..._older];
+        if (page.length < 50 || fresh.isEmpty) _hasOlder = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.jumpTo(previousOffset + page.length * 84);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _hasOlder = false);
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
   void _maybeScroll(List<ChatMessage> messages) {
-    if (messages.length == _lastCount) return;
-    final grew = messages.length > _lastCount;
-    _lastCount = messages.length;
-    if (grew && _scroll.hasClients) {
-      _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+    if (messages.isEmpty) return;
+    final lastId = messages.last.id;
+    final changed = lastId != _lastMessageId;
+    _lastMessageId = lastId;
+    if (!changed) return;
+    if (_atBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      });
+    } else {
+      // Respect the reader: keep their position and offer a jump button.
+      _hasNewer = true;
     }
   }
 
@@ -70,12 +160,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     setState(() => _sending = true);
     try {
       await api.sendMessage(widget.roomId, text);
+      if (!mounted) return;
       _composer.clear();
       ref.invalidate(messagesProvider(widget.roomId));
       ref.invalidate(roomsProvider);
       setState(() => _error = null);
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -100,11 +191,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     setState(() => _sending = true);
     try {
       await api.sendMessage(widget.roomId, '', trackId: picked);
+      if (!mounted) return;
       ref.invalidate(messagesProvider(widget.roomId));
       ref.invalidate(roomsProvider);
       setState(() => _error = null);
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -112,24 +204,30 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 
   Future<void> _react(ChatMessage message) async {
     final api = ref.read(socialApiProvider);
-    if (api == null) return;
+    if (api == null || _busyMessageId != null) return;
     final emoji = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: context.colors.card,
       builder: (_) => const _ReactionPicker(),
     );
-    if (emoji == null) return;
+    if (emoji == null || !mounted) return;
+    setState(() => _busyMessageId = message.id);
     try {
       await api.react(message.id, emoji);
-      ref.invalidate(messagesProvider(widget.roomId));
+      if (mounted) {
+        ref.invalidate(messagesProvider(widget.roomId));
+        setState(() => _error = null);
+      }
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busyMessageId = null);
     }
   }
 
   Future<void> _delete(ChatMessage message) async {
     final api = ref.read(socialApiProvider);
-    if (api == null) return;
+    if (api == null || _busyMessageId != null) return;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -149,13 +247,18 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         ],
       ),
     );
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
+    setState(() => _busyMessageId = message.id);
     try {
       await api.deleteMessage(message.id);
+      if (!mounted) return;
       ref.invalidate(messagesProvider(widget.roomId));
       ref.invalidate(roomsProvider);
+      setState(() => _error = null);
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busyMessageId = null);
     }
   }
 
@@ -224,46 +327,91 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                   style: AppTypography.caption(color: colors.red)),
             ),
           Expanded(
-            child: messagesAsync.when(
-              loading: () => const SocialLoading(label: 'loading messages...'),
-              error: (error, _) => SocialError(
-                '$error',
-                onRetry: () => ref.invalidate(messagesProvider(widget.roomId)),
-              ),
-              data: (messages) {
-                _maybeScroll(messages);
-                if (messages.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.chat_bubble_outline,
-                            size: 34, color: accent),
-                        const SizedBox(height: 8),
-                        Text('no messages yet — say hi',
-                            style: AppTypography.prompt(color: accent)),
-                      ],
-                    ),
-                  );
-                }
-                return ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-                  itemCount: messages.length,
-                  itemBuilder: (context, index) => _MessageTile(
-                    message: messages[index],
-                    mine: messages[index].senderId == meId,
-                    accent: accent,
-                    onReact: () => _react(messages[index]),
-                    onDelete: messages[index].senderId == meId
-                        ? () => _delete(messages[index])
-                        : null,
-                    onPlay: messages[index].track == null
-                        ? null
-                        : () => _play(messages[index].track!),
+            child: Stack(
+              children: [
+                messagesAsync.when(
+                  loading: () =>
+                      const SocialLoading(label: 'loading messages...'),
+                  error: (error, _) => SocialError(
+                    '$error',
+                    onRetry: () =>
+                        ref.invalidate(messagesProvider(widget.roomId)),
                   ),
-                );
-              },
+                  data: (newest) {
+                    final messages = [..._older, ...newest];
+                    _maybeScroll(messages);
+                    if (messages.isEmpty) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.chat_bubble_outline,
+                                size: 34, color: accent),
+                            const SizedBox(height: 8),
+                            Text('no messages yet — say hi',
+                                style: AppTypography.prompt(color: accent)),
+                          ],
+                        ),
+                      );
+                    }
+                    return ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                      itemCount: messages.length + (_hasOlder ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (_hasOlder && index == 0) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Center(
+                              child: PixelButton.label(
+                                label: _loadingOlder
+                                    ? 'LOADING...'
+                                    : 'LOAD OLDER MESSAGES',
+                                onTap: _loadingOlder || newest.isEmpty
+                                    ? null
+                                    : () => _loadOlder(newest.first.id),
+                              ),
+                            ),
+                          );
+                        }
+                        final m = messages[index - (_hasOlder ? 1 : 0)];
+                        return _MessageTile(
+                          message: m,
+                          mine: m.senderId == meId,
+                          accent: accent,
+                          onReact: m.deleted ? () {} : () => _react(m),
+                          onDelete:
+                              m.senderId == meId ? () => _delete(m) : null,
+                          onPlay:
+                              m.track == null ? null : () => _play(m.track!),
+                        );
+                      },
+                    );
+                  },
+                ),
+                if (_hasNewer)
+                  Positioned(
+                    right: 16,
+                    bottom: 12,
+                    child: PixelButton.label(
+                      label: '↓ NEW MESSAGES',
+                      color: accent,
+                      textColor: colors.card,
+                      onTap: () {
+                        if (!_scroll.hasClients) return;
+                        _scroll.animateTo(
+                          _scroll.position.maxScrollExtent,
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOut,
+                        );
+                        setState(() {
+                          _atBottom = true;
+                          _hasNewer = false;
+                        });
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
           Container(
@@ -295,18 +443,33 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                   size: 44,
                   iconSize: 22,
                   color: colors.cardElevated,
-                  onTap: _shareTrack,
+                  onTap: _sending ? null : _shareTrack,
                   tooltip: 'Recommend a song',
                 ),
                 const SizedBox(width: 8),
-                PixelButton.icon(
-                  icon: Icons.send,
-                  size: 44,
-                  iconSize: 20,
-                  color: accent,
-                  iconColor: colors.card,
-                  onTap: _send,
-                  tooltip: 'Send',
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: _sending
+                      ? Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              color: accent,
+                              strokeWidth: 2.5,
+                            ),
+                          ),
+                        )
+                      : PixelButton.icon(
+                          icon: Icons.send,
+                          size: 44,
+                          iconSize: 20,
+                          color: accent,
+                          iconColor: colors.card,
+                          onTap: _send,
+                          tooltip: 'Send',
+                        ),
                 ),
               ],
             ),
@@ -442,27 +605,15 @@ class _TrackCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(context.style.radius(6)),
-              child: api == null || track.albumId == 0
-                  ? Container(
-                      width: 40,
-                      height: 40,
-                      color: colors.cardElevated,
-                      child: Icon(Icons.music_note, color: colors.accent),
-                    )
-                  : Image.network(
-                      api.coverUriWithToken(track.albumId).toString(),
-                      width: 40,
-                      height: 40,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        width: 40,
-                        height: 40,
-                        color: colors.cardElevated,
-                        child: Icon(Icons.music_note, color: colors.accent),
-                      ),
-                    ),
+            ArtworkImage(
+              label: '${track.title} ${track.artist}',
+              url: api == null || track.albumId == 0
+                  ? null
+                  : api.coverUriWithToken(track.albumId).toString(),
+              size: 40,
+              cacheWidth: 120,
+              borderRadius:
+                  BorderRadius.all(Radius.circular(context.style.radius(6))),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -640,7 +791,10 @@ class _MembersSheet extends ConsumerWidget {
               Expanded(
                 child: async.when(
                   loading: () => const SocialLoading(),
-                  error: (error, _) => SocialError('$error'),
+                  error: (error, _) => SocialError(
+                    '$error',
+                    onRetry: () => ref.invalidate(roomMembersProvider(roomId)),
+                  ),
                   data: (members) => ListView.builder(
                     itemCount: members.length,
                     itemBuilder: (context, index) {

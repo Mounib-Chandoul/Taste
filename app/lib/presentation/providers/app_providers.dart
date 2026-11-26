@@ -403,10 +403,6 @@ final recentlyPlayedProvider = FutureProvider<List<Track>>((ref) {
   return ref.watch(musicRepositoryProvider).getRecentlyPlayed();
 });
 
-final madeForYouProvider = FutureProvider<List<Playlist>>((ref) {
-  return ref.watch(musicRepositoryProvider).getMadeForYou();
-});
-
 /// Debounced ranked search. Backend sessions use `/api/search` (FTS5 trigram
 /// + BM25); demo mode filters the bundled mock catalogue locally.
 final searchResultsProvider =

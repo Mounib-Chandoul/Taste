@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +21,6 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final userAsync = ref.watch(currentUserProvider);
     final recentAsync = ref.watch(recentlyPlayedProvider);
-    final madeAsync = ref.watch(madeForYouProvider);
 
     return LayoutBuilder(builder: (context, constraints) {
       final w = constraints.maxWidth;
@@ -37,7 +36,6 @@ class HomeScreen extends ConsumerWidget {
 
       final user = userAsync.asData?.value;
       final recent = recentAsync.asData?.value ?? const <Track>[];
-      final madeForYou = madeAsync.asData?.value ?? const <Playlist>[];
 
       // Portrait bento stacks do not fit a landscape phone's height. Two
       // independent columns keep every card reachable without tall scrolling.
@@ -47,7 +45,6 @@ class HomeScreen extends ConsumerWidget {
           child: _LandscapeBento(
             user: user,
             recent: recent,
-            madeForYou: madeForYou,
           ),
         );
       }
@@ -57,19 +54,16 @@ class HomeScreen extends ConsumerWidget {
         content = _WideBento(
           user: user,
           recent: recent,
-          madeForYou: madeForYou,
         );
       } else if (isTablet) {
         content = _TabletBento(
           user: user,
           recent: recent,
-          madeForYou: madeForYou,
         );
       } else {
         content = _PhoneBento(
           user: user,
           recent: recent,
-          madeForYou: madeForYou,
         );
       }
 
@@ -82,11 +76,9 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _PhoneBento extends StatelessWidget {
-  const _PhoneBento(
-      {this.user, required this.recent, required this.madeForYou});
+  const _PhoneBento({this.user, required this.recent});
   final UserProfile? user;
   final List<Track> recent;
-  final List<Playlist> madeForYou;
 
   @override
   Widget build(BuildContext context) {
@@ -113,8 +105,6 @@ class _PhoneBento extends StatelessWidget {
         const _QuoteCard(),
         SizedBox(height: gap),
         _RecentlyPlayedCard(tracks: recent),
-        SizedBox(height: gap),
-        _MadeForYouCard(playlists: madeForYou),
         const SizedBox(height: 16),
       ]),
     );
@@ -127,12 +117,10 @@ class _LandscapeBento extends StatelessWidget {
   const _LandscapeBento({
     this.user,
     required this.recent,
-    required this.madeForYou,
   });
 
   final UserProfile? user;
   final List<Track> recent;
-  final List<Playlist> madeForYou;
 
   @override
   Widget build(BuildContext context) {
@@ -168,8 +156,6 @@ class _LandscapeBento extends StatelessWidget {
               const _VolumeCard(),
               const SizedBox(height: 6),
               const _QuickLinksCard(),
-              const SizedBox(height: 6),
-              _MadeForYouCard(playlists: madeForYou),
             ],
           ),
         ),
@@ -212,11 +198,9 @@ class _PhonePair extends StatelessWidget {
 }
 
 class _TabletBento extends StatelessWidget {
-  const _TabletBento(
-      {this.user, required this.recent, required this.madeForYou});
+  const _TabletBento({this.user, required this.recent});
   final UserProfile? user;
   final List<Track> recent;
-  final List<Playlist> madeForYou;
 
   @override
   Widget build(BuildContext context) {
@@ -256,8 +240,6 @@ class _TabletBento extends StatelessWidget {
             const Expanded(flex: 2, child: _QuoteCard()),
           ],
         ),
-        const SizedBox(height: 12),
-        _MadeForYouCard(playlists: madeForYou),
         const SizedBox(height: 24),
       ]),
     );
@@ -265,10 +247,9 @@ class _TabletBento extends StatelessWidget {
 }
 
 class _WideBento extends StatelessWidget {
-  const _WideBento({this.user, required this.recent, required this.madeForYou});
+  const _WideBento({this.user, required this.recent});
   final UserProfile? user;
   final List<Track> recent;
-  final List<Playlist> madeForYou;
 
   @override
   Widget build(BuildContext context) {
@@ -317,8 +298,6 @@ class _WideBento extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        _MadeForYouCard(playlists: madeForYou),
         const SizedBox(height: 24),
       ]),
     );
@@ -384,15 +363,14 @@ class _ProfileCard extends StatelessWidget {
               color: colors.cardElevated,
             ),
             clipBehavior: Clip.antiAlias,
-            child: u == null
-                ? Icon(PhosphorIconsRegular.user,
-                    color: colors.textSecondary, size: compact ? 20 : 24)
-                : CachedNetworkImage(
-                    imageUrl: u.avatarUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => Icon(PhosphorIconsRegular.user,
-                        color: colors.textSecondary),
-                  ),
+            child: ArtworkImage(
+              label: u?.username ?? 'listener',
+              url: u?.avatarUrl,
+              size: avatar,
+              circle: true,
+              cacheWidth: 160,
+              icon: PhosphorIconsRegular.user,
+            ),
           ),
           SizedBox(width: compact ? 8 : 12),
           Expanded(
@@ -564,25 +542,21 @@ class _NowPlayingCard extends ConsumerWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Hero(
-                  tag: 'home-art-${track.id}',
-                  child: Container(
-                    width: art,
-                    height: art,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(compact ? 8 : 12),
-                      border: Border.all(
-                          color: colors.border, width: compact ? 2 : 3),
-                      color: colors.cardElevated,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: CachedNetworkImage(
-                      imageUrl: track.albumArtUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => Icon(
-                          PhosphorIconsRegular.musicNotes,
-                          color: colors.textSecondary),
-                    ),
+                Container(
+                  width: art,
+                  height: art,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(compact ? 8 : 12),
+                    border: Border.all(
+                        color: colors.border, width: compact ? 2 : 3),
+                    color: colors.cardElevated,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ArtworkImage(
+                    label: '${track.title} ${track.artist}',
+                    url: track.albumArtUrl,
+                    size: art,
+                    cacheWidth: 240,
                   ),
                 ),
                 SizedBox(width: compact ? 10 : 14),
@@ -737,107 +711,295 @@ class _PixelProgressBar extends StatelessWidget {
   }
 }
 
-class _VolumeCard extends ConsumerWidget {
+/// Volume control reimagined as a tiny mixing desk: a clickable / draggable
+/// LED fader, a scroll-wheel friendly meter, a mute dial and step buttons.
+class _VolumeCard extends ConsumerStatefulWidget {
   const _VolumeCard();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_VolumeCard> createState() => _VolumeCardState();
+}
+
+class _VolumeCardState extends ConsumerState<_VolumeCard> {
+  double _lastAudible = 0.8;
+
+  void _set(double value) {
+    final v = value.clamp(0.0, 1.0);
+    if (v > 0) _lastAudible = v;
+    ref.read(audioPlayerServiceProvider).setVolume(v);
+  }
+
+  void _toggleMute(double current) {
+    if (current > 0) {
+      _lastAudible = current;
+      ref.read(audioPlayerServiceProvider).setVolume(0);
+    } else {
+      ref.read(audioPlayerServiceProvider).setVolume(_lastAudible);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colors;
     final audio = ref.watch(audioPlayerServiceProvider);
     final snap = ref.watch(audioSnapshotProvider).asData?.value ?? audio.state;
     final vol = snap.volume;
     final compact = _compactHome(context);
+    if (vol > 0) _lastAudible = vol;
 
-    Widget ring() => RingProgress(
-          value: vol,
-          size: compact ? 66 : fitOnPhone(context, 92, minFactor: 0.66),
-          strokeWidth: compact ? 7 : 10,
-          color: colors.purple,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(PhosphorIconsFill.speakerHigh,
-                  color: colors.textPrimary, size: compact ? 16 : 20),
-              SizedBox(height: compact ? 1 : 2),
-              Text('${(vol * 100).round()}%',
-                  style: compact
-                      ? AppTypography.pixel(size: 9, color: colors.textPrimary)
-                      : AppTypography.caption(color: colors.textPrimary)),
-            ],
-          ),
-        );
-
-    Widget slider() => SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            activeTrackColor: colors.purple,
-            inactiveTrackColor: colors.border,
-            thumbColor: colors.purple,
-            overlayColor: colors.purple.withValues(alpha: 0.16),
-            trackHeight: 4,
-          ),
-          child: Slider(
-            value: vol,
-            min: 0,
-            max: 1,
-            onChanged: (v) => audio.setVolume(v),
-          ),
-        );
-
-    Widget stepper() => Row(
-          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            PixelButton.icon(
-              icon: PhosphorIconsBold.minus,
-              size: compact ? 30 : 34,
-              iconSize: compact ? 14 : 16,
-              tooltip: 'Volume down',
-              onTap: () => audio.setVolume((vol - 0.1).clamp(0.0, 1.0)),
-            ),
-            SizedBox(width: compact ? 10 : 12),
-            PixelButton.icon(
-              icon: PhosphorIconsBold.plus,
-              size: compact ? 30 : 34,
-              iconSize: compact ? 14 : 16,
-              tooltip: 'Volume up',
-              onTap: () => audio.setVolume((vol + 0.1).clamp(0.0, 1.0)),
-            ),
-          ],
-        );
+    final icon = vol <= 0
+        ? PhosphorIconsFill.speakerX
+        : vol < 0.45
+            ? PhosphorIconsFill.speakerLow
+            : PhosphorIconsFill.speakerHigh;
 
     return PixelCard(
       padding: _homeCardPadding(context),
       shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('VOLUME',
-              style: AppTypography.label(color: colors.textSecondary)),
-          SizedBox(height: compact ? 6 : 10),
-          if (compact)
-            Row(
-              children: [
-                ring(),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(height: 30, child: slider()),
-                      stepper(),
-                    ],
-                  ),
+          Row(
+            children: [
+              Text('VOLUME',
+                  style: AppTypography.label(color: colors.textSecondary)),
+              const Spacer(),
+              Text('LED FADER',
+                  style: AppTypography.caption(color: colors.purple)),
+            ],
+          ),
+          SizedBox(height: compact ? 8 : 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _VolumeFader(
+                value: vol,
+                compact: compact,
+                onChanged: _set,
+              ),
+              SizedBox(width: compact ? 12 : 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Center(
+                      child: GestureDetector(
+                        onTap: () => _toggleMute(vol),
+                        child: RingProgress(
+                          value: vol,
+                          size: compact
+                              ? 64
+                              : fitOnPhone(context, 88, minFactor: 0.62),
+                          strokeWidth: compact ? 7 : 9,
+                          color: vol <= 0 ? colors.red : colors.purple,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icon,
+                                  color: vol <= 0
+                                      ? colors.red
+                                      : colors.textPrimary,
+                                  size: compact ? 16 : 21),
+                              SizedBox(height: compact ? 1 : 2),
+                              Text('${(vol * 100).round()}%',
+                                  style: compact
+                                      ? AppTypography.pixel(
+                                          size: 9, color: colors.textPrimary)
+                                      : AppTypography.caption(
+                                          color: colors.textPrimary)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: compact ? 8 : 12),
+                    _VolumePixels(value: vol, onChanged: _set),
+                    SizedBox(height: compact ? 8 : 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        PixelButton.icon(
+                          icon: PhosphorIconsBold.minus,
+                          size: compact ? 28 : 32,
+                          iconSize: compact ? 14 : 16,
+                          tooltip: 'Volume down',
+                          onTap: () => _set(vol - 0.1),
+                        ),
+                        Expanded(
+                          child: Text(
+                            vol <= 0 ? 'MUTED' : 'TAP DIAL TO MUTE',
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption(
+                                color: vol <= 0
+                                    ? colors.red
+                                    : colors.textSecondary),
+                          ),
+                        ),
+                        PixelButton.icon(
+                          icon: PhosphorIconsBold.plus,
+                          size: compact ? 28 : 32,
+                          iconSize: compact ? 14 : 16,
+                          tooltip: 'Volume up',
+                          onTap: () => _set(vol + 0.1),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            )
-          else ...[
-            ring(),
-            const SizedBox(height: 6),
-            slider(),
-            stepper(),
-          ],
+              ),
+            ],
+          ),
         ],
       ),
     );
+  }
+}
+
+/// Vertical LED fader. Tap anywhere on the rail, drag the handle, or scroll
+/// the mouse wheel over it to change the volume.
+class _VolumeFader extends StatelessWidget {
+  const _VolumeFader({
+    required this.value,
+    required this.compact,
+    required this.onChanged,
+  });
+
+  final double value;
+  final bool compact;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final height = compact ? 76.0 : 112.0;
+    final width = compact ? 30.0 : 40.0;
+    const segments = 12;
+    final lit = (value * segments).round();
+    final thumbHeight = compact ? 12.0 : 15.0;
+    final usable = height - thumbHeight - 8;
+    final thumbTop = 4 + (1 - value) * usable;
+
+    double fromPosition(double dy) =>
+        ((1 - ((dy - 4) / usable)).clamp(0.0, 1.0));
+
+    return Listener(
+      onPointerSignal: (event) {
+        if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+          onChanged(value - event.scrollDelta.dy / 420);
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) {
+          HapticFeedback.selectionClick();
+          onChanged(fromPosition(d.localPosition.dy));
+        },
+        onVerticalDragStart: (d) => onChanged(fromPosition(d.localPosition.dy)),
+        onVerticalDragUpdate: (d) =>
+            onChanged(fromPosition(d.localPosition.dy)),
+        child: Semantics(
+          label: 'Volume ${(value * 100).round()} percent',
+          child: Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: colors.cardElevated,
+              borderRadius:
+                  BorderRadius.all(Radius.circular(context.style.radius(8))),
+              border: Border.all(color: colors.border, width: 2),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (var i = segments - 1; i >= 0; i--)
+                      Container(
+                        width: width - 12,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: segments - i - 1 < lit
+                              ? colors.purple
+                              : colors.border.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                  ],
+                ),
+                Positioned(
+                  top: thumbTop,
+                  child: Container(
+                    width: width + 6,
+                    height: thumbHeight,
+                    decoration: BoxDecoration(
+                      color: colors.card,
+                      borderRadius: BorderRadius.all(
+                          Radius.circular(context.style.radius(5))),
+                      border: Border.all(color: colors.purple, width: 2),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Horizontal pixel meter. Clicking a segment sets the volume directly and
+/// dragging across it scrubs, mirroring the vertical fader.
+class _VolumePixels extends StatelessWidget {
+  const _VolumePixels({required this.value, required this.onChanged});
+
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    const count = 16;
+    final lit = (value * count).round();
+    return LayoutBuilder(builder: (context, constraints) {
+      final total = constraints.maxWidth;
+      double fromPosition(double dx) =>
+          total <= 0 ? 0 : (dx / total).clamp(0.0, 1.0);
+
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) {
+          HapticFeedback.selectionClick();
+          onChanged(fromPosition(d.localPosition.dx));
+        },
+        onHorizontalDragStart: (d) =>
+            onChanged(fromPosition(d.localPosition.dx)),
+        onHorizontalDragUpdate: (d) =>
+            onChanged(fromPosition(d.localPosition.dx)),
+        child: SizedBox(
+          height: 18,
+          child: Row(
+            children: [
+              for (var i = 0; i < count; i++)
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: i < lit
+                          ? colors.purple
+                          : colors.border.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 }
 
@@ -1005,11 +1167,11 @@ class _TrackRow extends StatelessWidget {
                 border: Border.all(color: colors.border, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: track.albumArtUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
+              child: ArtworkImage(
+                label: '${track.title} ${track.artist}',
+                url: track.albumArtUrl,
+                size: art,
+                cacheWidth: 120,
               ),
             ),
             SizedBox(width: compact ? 8 : 10),
@@ -1031,104 +1193,6 @@ class _TrackRow extends StatelessWidget {
               ),
             ),
             Text(_fmt(track.duration), style: AppTypography.caption()),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MadeForYouCard extends StatelessWidget {
-  const _MadeForYouCard({required this.playlists});
-  final List<Playlist> playlists;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final compact = _compactHome(context);
-    return PixelCard(
-      padding: _homeCardPadding(context),
-      shadowOffset: compact ? const Offset(4, 4) : const Offset(6, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('MADE FOR YOU',
-              style: AppTypography.label(color: colors.textSecondary)),
-          SizedBox(height: compact ? 6 : 10),
-          if (playlists.isEmpty)
-            Text('Refreshing picks...', style: AppTypography.caption())
-          else
-            SizedBox(
-              height: compact ? 126 : 168,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: playlists.length,
-                separatorBuilder: (_, __) => SizedBox(width: compact ? 8 : 12),
-                itemBuilder: (context, i) => _PlaylistTile(
-                  playlist: playlists[i],
-                  compact: compact,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PlaylistTile extends StatelessWidget {
-  const _PlaylistTile({required this.playlist, this.compact = false});
-  final Playlist playlist;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return PixelCard(
-      radius: 12,
-      shadowOffset: const Offset(4, 4),
-      onTap: () => context.push('/playlist/${playlist.id}'),
-      child: SizedBox(
-        width: compact ? 118 : 140,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              height: compact ? 72 : 96,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: colors.border, width: 2),
-                ),
-              ),
-              child: CachedNetworkImage(
-                imageUrl: playlist.coverUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.all(compact ? 6 : 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    playlist.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.label(color: colors.textPrimary),
-                  ),
-                  SizedBox(height: compact ? 1 : 2),
-                  Text(
-                    playlist.description,
-                    maxLines: compact ? 1 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption(),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),

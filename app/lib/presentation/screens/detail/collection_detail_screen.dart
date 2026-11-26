@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -188,7 +187,6 @@ class CollectionDetailScreen extends ConsumerWidget {
       bottomNavigationBar: SafeArea(
         top: false,
         child: MiniPlayer(
-          enableHero: false,
           onExpand: () => context.push('/now-playing'),
         ),
       ),
@@ -223,10 +221,11 @@ class _HeaderBackground extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        CachedNetworkImage(
-          imageUrl: artUrl,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => Container(color: colors.cardElevated),
+        ArtworkImage(
+          label: title,
+          url: artUrl,
+          cacheWidth: 600,
+          showInitials: false,
         ),
         BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -271,11 +270,11 @@ class _HeaderBackground extends StatelessWidget {
                         ],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CachedNetworkImage(
-                        imageUrl: artUrl,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) =>
-                            Container(color: colors.cardElevated),
+                      child: ArtworkImage(
+                        label: title,
+                        url: artUrl,
+                        size: 120,
+                        cacheWidth: 240,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -366,11 +365,11 @@ class _TrackRow extends StatelessWidget {
               border: Border.all(color: colors.border, width: 2),
             ),
             clipBehavior: Clip.antiAlias,
-            child: CachedNetworkImage(
-              imageUrl: track.albumArtUrl,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) =>
-                  Container(color: colors.cardElevated),
+            child: ArtworkImage(
+              label: '${track.title} ${track.artist}',
+              url: track.albumArtUrl,
+              size: 42,
+              cacheWidth: 120,
             ),
           ),
           const SizedBox(width: 10),

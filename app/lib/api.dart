@@ -485,11 +485,15 @@ class ServerApi {
         body: {'data': base64Data},
       ));
 
+  Future<SocialProfile> removeAvatar() async => SocialProfile.fromJson(
+      await _json('DELETE', '/api/social/profile/avatar'));
+
   /// Avatar images are rendered by `Image.network`, which cannot send our
-  /// Authorization header — the scoped media token goes in the query string.
+  /// Authorization header — only the short-lived scoped media token is ever
+  /// placed in a query string, never the full account token.
   Uri avatarUri(int userId) {
     final uri = Uri.parse('$base/api/social/avatar/$userId');
-    final t = mediaToken ?? token;
+    final t = mediaToken;
     if (t == null || t.isEmpty) return uri;
     return uri.replace(queryParameters: {'token': t});
   }
@@ -603,14 +607,14 @@ class ServerApi {
   /// notifications, <img>) that cannot supply our Authorization header.
   String streamUrlWithToken(int trackId) {
     final url = streamUrl(trackId);
-    final t = mediaToken ?? token;
+    final t = mediaToken;
     if (t == null || t.isEmpty) return url;
     return '$url?token=${Uri.encodeComponent(t)}';
   }
 
   Uri coverUriWithToken(int albumId) {
     final uri = coverUri(albumId);
-    final t = mediaToken ?? token;
+    final t = mediaToken;
     if (t == null || t.isEmpty) return uri;
     return uri.replace(
       queryParameters: {...uri.queryParameters, 'token': t},

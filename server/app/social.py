@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 import time
 from typing import Any
@@ -57,6 +58,15 @@ def _color(value: str | None, default: str) -> str:
     return value if _COLOR_RE.match(value) else default
 
 
+def _preview(message) -> str:
+    """Chat-list preview that never calls a deleted text message a track."""
+    if message.deleted:
+        return "message deleted"
+    if message.body:
+        return message.body[:120]
+    return "🎵 shared a track" if message.kind == "track" else ""
+
+
 def _profile(session: Session, user_id: int, create: bool = True) -> SocialProfile:
     row = session.query(SocialProfile).filter_by(user_id=user_id).first()
     if row is None and create:
@@ -86,6 +96,22 @@ def _are_friends(session: Session, a: int, b: int) -> bool:
     )
 
 
+def _can_see(session: Session, viewer_id: int, user_id: int, profile) -> bool:
+    """Whether `viewer_id` may see private profile details of `user_id`."""
+    if viewer_id == user_id:
+        return True
+    if not profile.friends_only:
+        return True
+    return _are_friends(session, viewer_id, user_id)
+
+
+def _avatar_version(profile) -> str:
+    """Stable, short cache key for an avatar. Empty when no avatar is set."""
+    if not profile.avatar:
+        return ""
+    return hashlib.sha256(profile.avatar.encode("ascii")).hexdigest()[:12]
+
+
 def _friend_state(session: Session, me: int, other: int) -> str:
     if me == other:
         return "self"
@@ -110,12 +136,12 @@ def _person_dto(
     session: Session, user: User, viewer_id: int, include_state: bool = True
 ) -> dict[str, Any]:
     profile = _profile(session, user.id)
-    friend = user.id == viewer_id or _are_friends(session, viewer_id, user.id)
-    private = bool(profile.friends_only) and not friend
+    private = not _can_see(session, viewer_id, user.id, profile)
     now = _now()
     status_live = bool(profile.status_text) and (
         not profile.status_until or profile.status_until > now
     )
+    visible_presence = "invisible" if private else profile.presence
     dto: dict[str, Any] = {
         "id": user.id,
         "username": user.username,
@@ -123,15 +149,18 @@ def _person_dto(
         "display_name": profile.display_name,
         "accent": profile.accent,
         "banner": profile.banner,
-        "presence": profile.presence,
-        "last_seen": profile.last_seen,
-        "online": now - profile.last_seen < 90 and profile.presence != "invisible",
+        "presence": visible_presence,
+        "last_seen": 0.0 if private else profile.last_seen,
+        "online": not private
+        and now - profile.last_seen < 90
+        and profile.presence != "invisible",
         "status_text": "" if private or not status_live else profile.status_text,
         "status_emoji": "" if private or not status_live else profile.status_emoji,
         "status_until": 0 if private else profile.status_until,
         "avatar_url": ""
         if private or not profile.avatar
         else f"/api/social/avatar/{user.id}",
+        "avatar_version": "" if private else _avatar_version(profile),
         "friends_only": bool(profile.friends_only),
     }
     if not private:
@@ -173,7 +202,11 @@ def _room_dto(session: Session, room: ChatRoom, user_id: int) -> dict[str, Any]:
             profile = _profile(session, other_id)
             if other:
                 name = other.username
-            avatar_url = f"/api/social/avatar/{other_id}" if profile.avatar else ""
+            avatar_url = (
+                f"/api/social/avatar/{other_id}"
+                if profile.avatar and _can_see(session, user_id, other_id, profile)
+                else ""
+            )
             accent = profile.accent
     return {
         "id": room.id,
@@ -185,7 +218,7 @@ def _room_dto(session: Session, room: ChatRoom, user_id: int) -> dict[str, Any]:
         "accent": accent,
         "avatar_url": avatar_url,
         "unread": unread,
-        "last_message": "" if last is None else (last.body or "🎵 shared a track")[:120],
+        "last_message": "" if last is None else _preview(last),
         "last_at": None if last is None else last.created_at,
     }
 
@@ -227,7 +260,11 @@ def _message_dto(session: Session, msg: ChatMessage, viewer_id: int) -> dict[str
         "sender": sender.username if sender else "unknown",
         "display_name": profile.display_name,
         "accent": profile.accent,
-        "avatar_url": f"/api/social/avatar/{msg.sender_id}" if profile.avatar else "",
+        "avatar_url": (
+            f"/api/social/avatar/{msg.sender_id}"
+            if profile.avatar and _can_see(session, viewer_id, msg.sender_id, profile)
+            else ""
+        ),
         "body": "" if msg.deleted else msg.body,
         "kind": msg.kind,
         "track": track,
@@ -310,9 +347,13 @@ def update_profile(
                 setattr(profile, field, _clean(value, 280))
         if body.status_emoji is not None:
             profile.status_emoji = _clean(body.status_emoji, 16)
-        if body.status_text is not None and not body.status_text.strip():
-            profile.status_until = 0.0
-        if body.status_minutes is not None:
+        if body.status_text is not None:
+            profile.status_text = _clean(body.status_text, 120)
+            if not profile.status_text:
+                # Clearing the status always clears its expiry, even when the
+                # client still sends a stale duration.
+                profile.status_until = 0.0
+        if body.status_minutes is not None and profile.status_text:
             profile.status_until = (
                 0.0
                 if body.status_minutes == 0
@@ -354,11 +395,27 @@ def upload_avatar(body: AvatarBody, user: str = Depends(verify)) -> dict[str, An
         return _person_dto(session, account, account.id)
 
 
-@router.get("/api/social/avatar/{user_id}")
-def get_avatar(user_id: int, _user: str = Depends(verify_flexible)) -> Response:
+@router.delete("/api/social/profile/avatar")
+def remove_avatar(user: str = Depends(verify)) -> dict[str, Any]:
     with session_scope() as session:
+        account = get_user(session, user)
+        profile = _profile(session, account.id)
+        profile.avatar = None
+        profile.updated_at = _now()
+        _touch(session, account.id)
+        return _person_dto(session, account, account.id)
+
+
+@router.get("/api/social/avatar/{user_id}")
+def get_avatar(user_id: int, user: str = Depends(verify_flexible)) -> Response:
+    with session_scope() as session:
+        viewer = get_user(session, user)
         profile = _profile(session, user_id, create=False)
         if profile is None or not profile.avatar:
+            raise HTTPException(status_code=404, detail="No avatar set")
+        # A private profile is only visible to its owner and accepted friends.
+        # The direct image URL must enforce the same rule as the profile DTO.
+        if not _can_see(session, viewer.id, user_id, profile):
             raise HTTPException(status_code=404, detail="No avatar set")
         try:
             image = base64.b64decode(profile.avatar, validate=True)
@@ -367,11 +424,19 @@ def get_avatar(user_id: int, _user: str = Depends(verify_flexible)) -> Response:
         media = "image/png"
         if image.startswith(b"\xff\xd8\xff"):
             media = "image/jpeg"
-        elif image.startswith(b"RIFF"):
+        elif image.startswith(b"RIFF") and image[8:12] == b"WEBP":
             media = "image/webp"
         elif image.startswith(b"GIF8"):
             media = "image/gif"
-        return Response(content=image, media_type=media)
+        version = _avatar_version(profile)
+        return Response(
+            content=image,
+            media_type=media,
+            headers={
+                "Cache-Control": "private, max-age=31536000, immutable",
+                "ETag": f'"{version}"',
+            },
+        )
 
 
 @router.post("/api/social/presence")
@@ -439,17 +504,13 @@ def friend_request(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         other = find_user(session, user_id)
         if other.id == account.id:
             raise HTTPException(status_code=400, detail="That's you")
+        if not other.active:
+            raise HTTPException(status_code=404, detail="User not found")
         state = _friend_state(session, account.id, other.id)
-        if state in ("friend", "outgoing"):
+        if state in ("friend", "outgoing", "incoming"):
+            # Requests are idempotent and only the recipient accepts. Auto-
+            # accepting here allowed two opposing requests to race.
             return {"ok": True, "state": state}
-        if state == "incoming":
-            row = (
-                session.query(Friendship)
-                .filter_by(requester_id=other.id, addressee_id=account.id)
-                .first()
-            )
-            row.status = "accepted"
-            return {"ok": True, "state": "friend"}
         session.add(
             Friendship(
                 requester_id=account.id,
@@ -512,6 +573,8 @@ def open_dm(user_id: int, user: str = Depends(verify)) -> dict[str, Any]:
         other = find_user(session, user_id)
         if other.id == account.id:
             raise HTTPException(status_code=400, detail="That's you")
+        if not other.active:
+            raise HTTPException(status_code=404, detail="User not found")
         low, high = sorted((account.id, other.id))
         key = f"{low}:{high}"
         room = session.query(ChatRoom).filter_by(dm_key=key).first()

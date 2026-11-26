@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/core.dart';
 import '../../../data/models/models.dart';
@@ -99,21 +100,23 @@ class SocialAvatar extends ConsumerWidget {
     final api = ref.watch(socialApiProvider);
     final url = profile.avatarUrl;
     if (api != null && url.isNotEmpty) {
-      final bust = profile.lastSeen.round();
+      // Only change the cache key when the image actually changes. Using
+      // `last_seen` here re-downloaded the avatar on every poll.
       final base = api.avatarUri(profile.id);
-      final uri = base.replace(queryParameters: {
-        ...base.queryParameters,
-        'v': '$bust',
-      });
-      main = ClipRRect(
+      final uri = profile.avatarVersion.isEmpty
+          ? base
+          : base.replace(queryParameters: {
+              ...base.queryParameters,
+              'v': profile.avatarVersion,
+            });
+      // ArtworkImage supplies the same deterministic fallback plus disk
+      // caching, so every avatar behaves like every other image in the app.
+      main = ArtworkImage(
+        label: '${profile.name} ${profile.username}',
+        url: uri.toString(),
+        size: size,
         borderRadius: BorderRadius.circular(context.style.radius(10)),
-        child: Image.network(
-          uri.toString(),
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => fallback,
-        ),
+        cacheWidth: size > 80 ? 320 : 160,
       );
     }
 
@@ -209,7 +212,7 @@ class SocialScaffold extends StatelessWidget {
                       icon: Icons.arrow_back,
                       size: 40,
                       iconSize: 20,
-                      onTap: () => Navigator.of(context).maybePop(),
+                      onTap: () => context.pop(),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

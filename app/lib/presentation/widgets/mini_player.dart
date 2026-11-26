@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,15 +11,10 @@ class MiniPlayer extends ConsumerStatefulWidget {
   const MiniPlayer({
     super.key,
     required this.onExpand,
-    this.enableHero = true,
   });
 
   /// Called when the user taps or swipes up to open full Now Playing.
   final VoidCallback onExpand;
-
-  /// Set false when another MiniPlayer is already mounted in the same
-  /// Navigator subtree (e.g. an artist profile pushed over the app shell).
-  final bool enableHero;
 
   @override
   ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
@@ -28,9 +22,11 @@ class MiniPlayer extends ConsumerStatefulWidget {
 
 class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   double _dragOffset = 0;
+  bool _dragging = false;
 
   void _handleDragUpdate(DragUpdateDetails d) {
     setState(() {
+      _dragging = true;
       // Only allow upward drag (negative dy) with resistance.
       _dragOffset = (_dragOffset + d.delta.dy).clamp(-72.0, 0.0);
     });
@@ -39,7 +35,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   void _handleDragEnd(DragEndDetails d) {
     final velocity = d.primaryVelocity ?? 0;
     final shouldExpand = _dragOffset < -28 || velocity < -250;
-    setState(() => _dragOffset = 0);
+    setState(() {
+      _dragging = false;
+      _dragOffset = 0;
+    });
     if (shouldExpand) {
       HapticFeedback.selectionClick();
       widget.onExpand();
@@ -47,7 +46,12 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
   }
 
   void _handleDragCancel() {
-    if (_dragOffset != 0) setState(() => _dragOffset = 0);
+    if (_dragOffset != 0 || _dragging) {
+      setState(() {
+        _dragging = false;
+        _dragOffset = 0;
+      });
+    }
   }
 
   @override
@@ -62,7 +66,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     final lift = (-_dragOffset / 72).clamp(0.0, 1.0);
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
+      // Follow the finger 1:1 while dragging; only the spring-back is eased.
+      duration: Duration(milliseconds: _dragging ? 0 : 180),
       curve: Curves.easeOut,
       transform: Matrix4.translationValues(0, _dragOffset, 0),
       child: Padding(
@@ -88,27 +93,23 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                // Drag handle
-                Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    width: 36 + (lift * 10),
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Color.lerp(
-                          colors.border, colors.accent, lift * 0.8),
-                      borderRadius: BorderRadius.circular(4),
+                    // Drag handle
+                    Center(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        width: 36 + (lift * 10),
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Color.lerp(
+                              colors.border, colors.accent, lift * 0.8),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    HeroMode(
-                      enabled: widget.enableHero,
-                      child: Hero(
-                        tag: 'now-playing-art-${track.id}',
-                        child: Container(
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Container(
                           width: 46,
                           height: 46,
                           decoration: BoxDecoration(
@@ -117,63 +118,58 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                             color: colors.cardElevated,
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: CachedNetworkImage(
-                            imageUrl: track.albumArtUrl,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) =>
-                                Container(color: colors.cardElevated),
-                            errorWidget: (_, __, ___) => Icon(
-                              PhosphorIconsRegular.musicNotes,
-                              color: colors.textSecondary,
-                            ),
+                          child: ArtworkImage(
+                            label: '${track.title} ${track.artist}',
+                            url: track.albumArtUrl,
+                            size: 46,
+                            cacheWidth: 120,
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.label(color: colors.textPrimary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                track.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.label(
+                                    color: colors.textPrimary),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.caption(),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            track.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.caption(),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 6),
+                        EqualizerBars(
+                          active: snap.playing,
+                          width: 22,
+                          height: 16,
+                          barCount: 4,
+                        ),
+                        const SizedBox(width: 6),
+                        _MiniIconButton(
+                          icon: snap.playing
+                              ? PhosphorIconsFill.pause
+                              : PhosphorIconsFill.play,
+                          accent: true,
+                          onTap: () => audio.togglePlayPause(),
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniIconButton(
+                          icon: PhosphorIconsBold.skipForward,
+                          onTap: () => audio.next(),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    EqualizerBars(
-                      active: snap.playing,
-                      width: 22,
-                      height: 16,
-                      barCount: 4,
-                    ),
-                    const SizedBox(width: 6),
-                    _MiniIconButton(
-                      icon: snap.playing
-                          ? PhosphorIconsFill.pause
-                          : PhosphorIconsFill.play,
-                      accent: true,
-                      onTap: () => audio.togglePlayPause(),
-                    ),
-                    const SizedBox(width: 4),
-                    _MiniIconButton(
-                      icon: PhosphorIconsBold.skipForward,
-                      onTap: () => audio.next(),
-                    ),
-                  ],
-                ),
                   ],
                 ),
               ),
@@ -202,7 +198,6 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                     HapticFeedback.selectionClick();
                     seekTo(d.localPosition.dx);
                   },
-                  onHorizontalDragStart: (d) => seekTo(d.localPosition.dx),
                   onHorizontalDragUpdate: (d) => seekTo(d.localPosition.dx),
                   child: SizedBox(
                     height: 18,
@@ -215,14 +210,14 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                           border: Border.all(color: colors.border, width: 1.5),
                         ),
                         alignment: Alignment.centerLeft,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.linear,
-                          width: fill.isNaN ? 0 : fill,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: colors.accent,
-                            borderRadius: BorderRadius.circular(3),
+                        child: RepaintBoundary(
+                          child: Container(
+                            width: fill.isNaN ? 0 : fill,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: colors.accent,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
                           ),
                         ),
                       ),

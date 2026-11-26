@@ -443,7 +443,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       color: colors.cardElevated,
                       borderColor: accent,
                       textColor: accent,
-                      onTap: () => context.go('/users'),
+                      onTap: () => context.push('/users'),
                     ),
                   ],
                   const SizedBox(height: 12),

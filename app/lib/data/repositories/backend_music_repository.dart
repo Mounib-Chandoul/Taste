@@ -71,21 +71,18 @@ class BackendMusicRepository implements MusicRepository {
     }
 
     _artists = byArtist.entries.map((e) {
-      final albums = [...e.value]
-        ..sort((a, b) {
+      final albums = [...e.value]..sort((a, b) {
           final y = (a.year ?? 9999).compareTo(b.year ?? 9999);
           if (y != 0) return y;
           return a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
-      final cover = albums.isNotEmpty
-          ? _coverUrl(albums.first.id)
-          : _fallbackArt(e.key);
+      final cover =
+          albums.isNotEmpty ? _coverUrl(albums.first.id) : _fallbackArt(e.key);
       final artist = pixel.Artist(
         id: _slug(e.key),
         name: e.key,
         imageUrl: cover,
-        monthlyListeners:
-            12000 + math.Random(e.key.hashCode).nextInt(900000),
+        monthlyListeners: 12000 + math.Random(e.key.hashCode).nextInt(900000),
         bio: 'Streaming from your Music Lab library.',
         genres: const [],
       );
@@ -156,12 +153,10 @@ class BackendMusicRepository implements MusicRepository {
 
   String _coverUrl(int albumId) => api.coverUriWithToken(albumId).toString();
 
-  static const _avatarSeeds = ['nova', 'aria', 'kai', 'milo', 'luna'];
-
-  String _fallbackArt(String seed) {
-    final pick = _avatarSeeds[seed.hashCode.abs() % _avatarSeeds.length];
-    return 'https://picsum.photos/seed/$pick-${seed.hashCode.abs()}/400/400';
-  }
+  /// No external placeholder service: a track with no server artwork simply
+  /// renders the local gradient fallback in [ArtworkImage] and sends no art
+  /// to the media notification.
+  String _fallbackArt(String _) => '';
 
   String _slug(String s) {
     final slug = s
@@ -196,9 +191,10 @@ class BackendMusicRepository implements MusicRepository {
   PlaybackSource? playbackSourceForPixelTrack(String id) {
     final track = _pixelTrackById[int.tryParse(id) ?? -1];
     if (track == null) return null;
+    final cover = coverUrlForPixelTrack(id);
     return PlaybackSource(
       uri: Uri.parse(streamUrlForPixelTrack(id)),
-      artUri: Uri.tryParse(coverUrlForPixelTrack(id)),
+      artUri: cover.isEmpty ? null : Uri.tryParse(cover),
       title: track.title,
       artist: track.artist,
       album: track.album,
@@ -219,7 +215,7 @@ class BackendMusicRepository implements MusicRepository {
     return pixel.UserProfile(
       username: name,
       handle: '@$name',
-      avatarUrl: 'https://picsum.photos/seed/$name-avatar/200/200',
+      avatarUrl: '',
       dailyMinutesGoal: 120,
       dailyMinutesListened: 0,
     );
@@ -247,20 +243,13 @@ class BackendMusicRepository implements MusicRepository {
   }
 
   @override
-  Future<List<pixel.Playlist>> getMadeForYou() async {
-    try {
-      await refreshPlaylistsFromServer();
-    } catch (_) {}
-    return _playlists.take(math.min(4, _playlists.length)).toList();
-  }
-
-  @override
   Future<List<pixel.Track>> searchTracks(String query) async {
     return (await search(query)).tracks;
   }
 
   @override
-  Future<pixel.LibrarySearchResults> search(String query, {int limit = 30}) async {
+  Future<pixel.LibrarySearchResults> search(String query,
+      {int limit = 30}) async {
     final q = query.trim();
     if (q.isEmpty) return pixel.LibrarySearchResults.empty;
     final body = await api.search(q, limit: limit);
@@ -276,33 +265,29 @@ class BackendMusicRepository implements MusicRepository {
         .map((a) => (a['name'] as String?) ?? '')
         .where((name) => name.isNotEmpty)
         .map((name) {
-          final existing = _artistsByName[name.toLowerCase()];
-          if (existing != null) return existing;
-          return pixel.Artist(
-            id: _slug(name),
-            name: name,
-            imageUrl: _fallbackArt(name),
-            monthlyListeners: 0,
-            bio: 'Streaming from your Music Lab library.',
-            genres: const [],
-          );
-        })
-        .toList();
+      final existing = _artistsByName[name.toLowerCase()];
+      if (existing != null) return existing;
+      return pixel.Artist(
+        id: _slug(name),
+        name: name,
+        imageUrl: _fallbackArt(name),
+        monthlyListeners: 0,
+        bio: 'Streaming from your Music Lab library.',
+        genres: const [],
+      );
+    }).toList();
 
-    final albums = ((body['albums'] as List?) ?? [])
-        .whereType<Map>()
-        .map((a) {
-          final map = Map<String, dynamic>.from(a);
-          final id = (map['id'] as num?)?.toInt() ?? 0;
-          final title = (map['name'] as String?) ?? 'Unknown Album';
-          final artist = (map['artist'] as String?) ?? 'Unknown Artist';
-          return pixel.SearchAlbum(
-            title: title,
-            artist: artist,
-            artUrl: id > 0 ? _coverUrl(id) : _fallbackArt(title),
-          );
-        })
-        .toList();
+    final albums = ((body['albums'] as List?) ?? []).whereType<Map>().map((a) {
+      final map = Map<String, dynamic>.from(a);
+      final id = (map['id'] as num?)?.toInt() ?? 0;
+      final title = (map['name'] as String?) ?? 'Unknown Album';
+      final artist = (map['artist'] as String?) ?? 'Unknown Artist';
+      return pixel.SearchAlbum(
+        title: title,
+        artist: artist,
+        artUrl: id > 0 ? _coverUrl(id) : _fallbackArt(title),
+      );
+    }).toList();
 
     return pixel.LibrarySearchResults(
       tracks: tracks,
@@ -317,10 +302,7 @@ class BackendMusicRepository implements MusicRepository {
   @override
   Future<List<pixel.Track>> randomTracks({int limit = 20}) async {
     final rows = await api.randomTracks(limit: limit);
-    return rows
-        .map((t) => real.Track.fromJson(t))
-        .map(_toPixelTrack)
-        .toList();
+    return rows.map((t) => real.Track.fromJson(t)).map(_toPixelTrack).toList();
   }
 
   // --------------------------------------------------------- playlist writes
@@ -358,10 +340,8 @@ class BackendMusicRepository implements MusicRepository {
     int playlistId,
     List<String> pixelTrackIds,
   ) async {
-    final ids = pixelTrackIds
-        .map(realIdForPixelTrack)
-        .whereType<int>()
-        .toList();
+    final ids =
+        pixelTrackIds.map(realIdForPixelTrack).whereType<int>().toList();
     await api.reorderPlaylist(playlistId, ids);
     await refreshPlaylistsFromServer();
   }

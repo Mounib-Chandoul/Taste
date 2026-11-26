@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -261,12 +258,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   LibrarySort _sort = LibrarySort.recommended;
   final TextEditingController _filter = TextEditingController();
   String _query = '';
+  int _lastTabIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 5, vsync: this);
-    _tabs.addListener(() => setState(() {}));
+    _lastTabIndex = _tabs.index;
+    // Rebuild only when the selected tab actually changes, not on every
+    // animation frame of the swipe.
+    _tabs.addListener(() {
+      if (_tabs.index != _lastTabIndex) {
+        _lastTabIndex = _tabs.index;
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -1457,7 +1463,11 @@ class _PlaylistSpotlight extends StatelessWidget {
           SizedBox(
             width: artSize,
             height: artSize,
-            child: _Art(imageUrl: playlist.coverUrl, radiusTop: 8),
+            child: _Art(
+              imageUrl: playlist.coverUrl,
+              radiusTop: 8,
+              label: playlist.title,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1537,11 +1547,13 @@ class _ArtistSpotlight extends StatelessWidget {
               border: Border.all(color: colors.purple, width: 3),
             ),
             clipBehavior: Clip.antiAlias,
-            child: CachedNetworkImage(
-              imageUrl: artist.imageUrl,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) =>
-                  Container(color: colors.cardElevated),
+            child: ArtworkImage(
+              label: artist.name,
+              url: artist.imageUrl,
+              size: size,
+              circle: true,
+              cacheWidth: 200,
+              icon: PhosphorIconsRegular.user,
             ),
           ),
           const SizedBox(width: 12),
@@ -1681,7 +1693,11 @@ class _PlaylistCardItem extends StatelessWidget {
           SizedBox(
             width: 88,
             height: 88,
-            child: _Art(imageUrl: playlist.coverUrl, radiusTop: 8),
+            child: _Art(
+              imageUrl: playlist.coverUrl,
+              radiusTop: 8,
+              label: playlist.title,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1761,11 +1777,13 @@ class _ArtistCardItem extends StatelessWidget {
               border: Border.all(color: colors.purple, width: 3),
             ),
             clipBehavior: Clip.antiAlias,
-            child: CachedNetworkImage(
-              imageUrl: artist.imageUrl,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) =>
-                  Container(color: colors.cardElevated),
+            child: ArtworkImage(
+              label: artist.name,
+              url: artist.imageUrl,
+              size: 88,
+              circle: true,
+              cacheWidth: 200,
+              icon: PhosphorIconsRegular.user,
             ),
           ),
           const SizedBox(width: 12),
@@ -1838,7 +1856,11 @@ class _AlbumCardItem extends StatelessWidget {
           SizedBox(
             width: 88,
             height: 88,
-            child: _Art(imageUrl: album.artUrl, radiusTop: 8),
+            child: _Art(
+              imageUrl: album.artUrl,
+              radiusTop: 8,
+              label: album.title,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1914,7 +1936,12 @@ class _TrackCardItem extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                _Art(imageUrl: track.albumArtUrl, artUri: artUri, radiusTop: 8),
+                _Art(
+                  imageUrl: track.albumArtUrl,
+                  artUri: artUri,
+                  radiusTop: 8,
+                  label: '${track.title} ${track.artist}',
+                ),
                 if (badge != null)
                   Positioned(
                     right: 4,
@@ -1993,7 +2020,11 @@ class _PlaylistGridItem extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: _Art(imageUrl: playlist.coverUrl, radiusTop: 10),
+            child: _Art(
+              imageUrl: playlist.coverUrl,
+              radiusTop: 10,
+              label: playlist.title,
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(8),
@@ -2056,11 +2087,12 @@ class _ArtistGridItem extends StatelessWidget {
                     border: Border.all(color: colors.purple, width: 3),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: CachedNetworkImage(
-                    imageUrl: artist.imageUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) =>
-                        Container(color: colors.cardElevated),
+                  child: ArtworkImage(
+                    label: artist.name,
+                    url: artist.imageUrl,
+                    circle: true,
+                    cacheWidth: 400,
+                    icon: PhosphorIconsRegular.user,
                   ),
                 ),
               ),
@@ -2097,7 +2129,13 @@ class _AlbumGridItem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: _Art(imageUrl: album.artUrl, radiusTop: 10)),
+          Expanded(
+            child: _Art(
+              imageUrl: album.artUrl,
+              radiusTop: 10,
+              label: album.title,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
@@ -2150,6 +2188,7 @@ class _TrackGridItem extends StatelessWidget {
                   imageUrl: track.albumArtUrl,
                   artUri: artUri,
                   radiusTop: 10,
+                  label: '${track.title} ${track.artist}',
                 ),
                 if (badge != null)
                   Positioned(
@@ -2206,7 +2245,7 @@ class _PlaylistListItem extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
-            _Thumb(imageUrl: playlist.coverUrl),
+            _Thumb(imageUrl: playlist.coverUrl, label: playlist.title),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -2272,11 +2311,13 @@ class _ArtistListItem extends StatelessWidget {
                 border: Border.all(color: colors.purple, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: artist.imageUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
+              child: ArtworkImage(
+                label: artist.name,
+                url: artist.imageUrl,
+                size: 48,
+                circle: true,
+                cacheWidth: 140,
+                icon: PhosphorIconsRegular.user,
               ),
             ),
             const SizedBox(width: 12),
@@ -2331,7 +2372,7 @@ class _AlbumListItem extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
-            _Thumb(imageUrl: album.artUrl),
+            _Thumb(imageUrl: album.artUrl, label: album.title),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -2380,7 +2421,11 @@ class _TrackListItem extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
-            _Thumb(imageUrl: track.albumArtUrl, artUri: artUri),
+            _Thumb(
+              imageUrl: track.albumArtUrl,
+              artUri: artUri,
+              label: '${track.title} ${track.artist}',
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -2407,24 +2452,37 @@ class _TrackListItem extends StatelessWidget {
 }
 
 class _Art extends StatelessWidget {
-  const _Art({required this.imageUrl, this.radiusTop = 0, this.artUri});
+  const _Art({
+    required this.imageUrl,
+    this.radiusTop = 0,
+    this.artUri,
+    this.label = '',
+  });
   final String imageUrl;
   final double radiusTop;
   final Uri? artUri;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.vertical(top: Radius.circular(radiusTop)),
-      child: _albumArt(context, imageUrl: imageUrl, artUri: artUri),
+      child: _albumArt(
+        context,
+        imageUrl: imageUrl,
+        artUri: artUri,
+        label: label,
+        aspectRatio: 1,
+      ),
     );
   }
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.imageUrl, this.artUri});
+  const _Thumb({required this.imageUrl, this.artUri, this.label = ''});
   final String imageUrl;
   final Uri? artUri;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -2437,7 +2495,13 @@ class _Thumb extends StatelessWidget {
         border: Border.all(color: colors.border, width: 2),
       ),
       clipBehavior: Clip.antiAlias,
-      child: _albumArt(context, imageUrl: imageUrl, artUri: artUri),
+      child: _albumArt(
+        context,
+        imageUrl: imageUrl,
+        artUri: artUri,
+        label: label,
+        cacheWidth: 140,
+      ),
     );
   }
 }
@@ -2447,31 +2511,17 @@ Widget _albumArt(
   BuildContext context, {
   required String imageUrl,
   Uri? artUri,
+  String label = '',
+  int cacheWidth = 240,
+  double? aspectRatio,
 }) {
-  final colors = context.colors;
-  Widget fallback({bool icon = false}) => Container(
-        color: colors.cardElevated,
-        alignment: Alignment.center,
-        child: icon
-            ? Icon(PhosphorIconsRegular.musicNotes, color: colors.textSecondary)
-            : null,
-      );
-
-  if (artUri != null) {
-    return Image.file(
-      File(artUri.toFilePath()),
-      fit: BoxFit.cover,
-      cacheWidth: 200,
-      errorBuilder: (_, __, ___) => fallback(icon: true),
-    );
-  }
-  if (imageUrl.isEmpty) return fallback(icon: true);
-  return CachedNetworkImage(
-    imageUrl: imageUrl,
-    fit: BoxFit.cover,
-    memCacheWidth: 200,
-    placeholder: (_, __) => fallback(),
-    errorWidget: (_, __, ___) => fallback(icon: true),
+  final local = artUri?.scheme == 'file' ? artUri!.toFilePath() : null;
+  return ArtworkImage(
+    label: label,
+    url: imageUrl,
+    localPath: local,
+    cacheWidth: cacheWidth,
+    aspectRatio: aspectRatio,
   );
 }
 

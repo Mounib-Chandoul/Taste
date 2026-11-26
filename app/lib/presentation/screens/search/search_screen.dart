@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -173,8 +172,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               const SizedBox(height: 14),
             ],
             if (playlistResults.isNotEmpty) ...[
-              _ResultsHeader(
-                  'PLAYLISTS', playlistResults.length, colors.green),
+              _ResultsHeader('PLAYLISTS', playlistResults.length, colors.green),
               const SizedBox(height: 8),
               ..._staggerList([
                 for (final p in playlistResults) _PlaylistResult(playlist: p),
@@ -189,15 +187,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   List<Widget> _staggerList(List<Widget> items) {
     return [
       for (var i = 0; i < items.length; i++)
-        items[i]
-            .animate()
-            .fadeIn(delay: (30 * i).ms, duration: 180.ms)
-            .slideX(
-                begin: 0.04,
-                end: 0,
-                delay: (30 * i).ms,
-                duration: 200.ms,
-                curve: Curves.easeOutBack),
+        items[i].animate().fadeIn(delay: (30 * i).ms, duration: 180.ms).slideX(
+            begin: 0.04,
+            end: 0,
+            delay: (30 * i).ms,
+            duration: 200.ms,
+            curve: Curves.easeOutBack),
     ];
   }
 }
@@ -348,7 +343,8 @@ class _GenreGrid extends StatelessWidget {
           return PixelCard(
             onTap: () => onTap(g.name),
             padding: const EdgeInsets.all(10),
-            color: Color.alphaBlend(accent.withValues(alpha: 0.12), colors.card),
+            color:
+                Color.alphaBlend(accent.withValues(alpha: 0.12), colors.card),
             borderColor: accent.withValues(alpha: 0.7),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -363,15 +359,12 @@ class _GenreGrid extends StatelessWidget {
                 ),
               ],
             ),
-          )
-              .animate()
-              .fadeIn(delay: (35 * i).ms, duration: 200.ms)
-              .scale(
-                  begin: const Offset(0.96, 0.96),
-                  end: const Offset(1, 1),
-                  delay: (35 * i).ms,
-                  duration: 220.ms,
-                  curve: Curves.easeOutBack);
+          ).animate().fadeIn(delay: (35 * i).ms, duration: 200.ms).scale(
+              begin: const Offset(0.96, 0.96),
+              end: const Offset(1, 1),
+              delay: (35 * i).ms,
+              duration: 220.ms,
+              curve: Curves.easeOutBack);
         },
       );
     });
@@ -426,11 +419,11 @@ class _TrackResult extends ConsumerWidget {
                 border: Border.all(color: colors.border, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: track.albumArtUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
+              child: ArtworkImage(
+                label: '${track.title} ${track.artist}',
+                url: track.albumArtUrl,
+                size: 44,
+                cacheWidth: 120,
               ),
             ),
             const SizedBox(width: 10),
@@ -481,11 +474,13 @@ class _ArtistResult extends StatelessWidget {
                 border: Border.all(color: colors.purple, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: artist.imageUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
+              child: ArtworkImage(
+                label: artist.name,
+                url: artist.imageUrl,
+                size: 44,
+                circle: true,
+                cacheWidth: 120,
+                icon: PhosphorIconsRegular.user,
               ),
             ),
             const SizedBox(width: 10),
@@ -537,11 +532,11 @@ class _PlaylistResult extends StatelessWidget {
                 border: Border.all(color: colors.green, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: playlist.coverUrl,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) =>
-                    Container(color: colors.cardElevated),
+              child: ArtworkImage(
+                label: playlist.title,
+                url: playlist.coverUrl,
+                size: 44,
+                cacheWidth: 120,
               ),
             ),
             const SizedBox(width: 10),

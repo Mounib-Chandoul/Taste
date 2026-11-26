@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -50,6 +51,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     super.initState();
     final initial = ref.read(shellTabProvider);
     _pageController = PageController(initialPage: initial);
+    // Restore the last tab after preferences are ready; this keeps returning
+    // to the app exactly where the user left it.
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted || !prefs.containsKey('shell.tab')) return;
+      final saved = prefs.getInt('shell.tab') ?? 0;
+      if (saved < 0 || saved >= _navItems.length || saved == initial) return;
+      ref.read(shellTabProvider.notifier).state = saved;
+      _pageController.jumpToPage(saved);
+    });
     // Keeps the restored sleep deadline alive and counting for this session.
     ref.listen(sleepTimerControllerProvider, (_, __) {});
 
@@ -79,6 +89,8 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _goTo(int index) {
     ref.read(shellTabProvider.notifier).state = index;
+    unawaited(SharedPreferences.getInstance()
+        .then((p) => p.setInt('shell.tab', index)));
     _pageController.animateToPage(
       index,
       duration: const Duration(milliseconds: 240),
@@ -87,7 +99,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _onPageChanged(int index) {
-    ref.read(shellTabProvider.notifier).state = index;
+    if (ref.read(shellTabProvider) != index) {
+      ref.read(shellTabProvider.notifier).state = index;
+    }
+    unawaited(SharedPreferences.getInstance()
+        .then((p) => p.setInt('shell.tab', index)));
   }
 
   void _openNowPlaying() {
@@ -102,11 +118,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     final useRail = width >= Breakpoints.rail;
 
     final pages = <Widget>[
-      const HomeScreen(),
-      const SearchScreen(),
-      const LibraryScreen(),
-      const SocialScreen(),
-      const SettingsScreen(),
+      const KeyedSubtree(
+          key: PageStorageKey('shell-home'), child: HomeScreen()),
+      const KeyedSubtree(
+          key: PageStorageKey('shell-search'), child: SearchScreen()),
+      const KeyedSubtree(
+          key: PageStorageKey('shell-library'), child: LibraryScreen()),
+      const KeyedSubtree(
+          key: PageStorageKey('shell-social'), child: SocialScreen()),
+      const KeyedSubtree(
+          key: PageStorageKey('shell-settings'), child: SettingsScreen()),
     ];
 
     final pageView = PageView(

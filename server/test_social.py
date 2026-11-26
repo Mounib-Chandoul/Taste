@@ -144,8 +144,14 @@ with TestClient(app) as client:
     r = client.get("/api/social/people", headers=B)
     alice_entry = next(p for p in r.json()["people"] if p["username"] == "alice")
     check("incoming request visible", alice_entry["friend_state"] == "incoming")
+    # Sending a second opposing request must NOT auto-accept: only the
+    # recipient can accept, so mutual requests can't race into duplicate rows.
     r = client.post(f"/api/social/friends/{alice_id}/request", headers=B)
-    check("request auto-accepted from other side", r.json()["state"] == "friend")
+    check("opposing request stays incoming", r.json()["state"] == "incoming")
+    r = client.get("/api/social/friends", headers=A)
+    check("no friendship before accept", r.json()["friends"] == [])
+    r = client.post(f"/api/social/friends/{alice_id}/accept", headers=B)
+    check("request accepted from other side", r.json()["state"] == "friend")
     r = client.get("/api/social/friends", headers=A)
     check("friendship listed", [f["username"] for f in r.json()["friends"]] == ["bob"])
     r = client.delete(f"/api/social/friends/{bob_id}", headers=A)

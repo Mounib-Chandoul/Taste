@@ -85,7 +85,6 @@ void _invalidateLibrary(WidgetRef ref) {
   ref.invalidate(tracksProvider);
   ref.invalidate(playlistsProvider);
   ref.invalidate(recentlyPlayedProvider);
-  ref.invalidate(madeForYouProvider);
 }
 
 BackendSession _installSession(
@@ -125,6 +124,11 @@ Future<BackendSession> saveSession(
   required Map<String, dynamic> library,
   required List<Map<String, dynamic>> playlists,
 }) async {
+  // Prime the scoped media token before any player/cover URL is built, so a
+  // full account token never has to be placed in a query string.
+  try {
+    await api.ensureMediaToken();
+  } catch (_) {}
   final session = _installSession(
     ref,
     api: api,
@@ -231,6 +235,11 @@ Future<void> syncLibrary(WidgetRef ref) async {
   } catch (_) {}
   try {
     final result = await session.api.libraryFetch(etag: _etagFrom(cached));
+    // The scoped media token may have expired while the app was offline;
+    // refresh it even when the library itself did not change (304).
+    try {
+      await session.api.ensureMediaToken();
+    } catch (_) {}
     if (result.notModified || result.data == null) return;
     session.repository.updateLibrary(result.data!);
     await store.saveLibrary(result.data!);
@@ -244,13 +253,21 @@ Future<void> syncLibrary(WidgetRef ref) async {
 Future<void> clearPersistedSession() => _clearPrefs();
 
 /// Drops the local session. Used by both explicit logout and 401 responses.
+/// Several API calls can hit 401 at once, so this is idempotent.
+bool _loggingOut = false;
 Future<void> forceLogout(WidgetRef ref) async {
-  await _clearPrefs();
-  ref.read(backendSessionProvider.notifier).state = null;
-  ref.read(pixelAuthProvider.notifier).state = false;
-  ref.read(pixelUsernameProvider.notifier).state = 'listener';
-  _invalidateLibrary(ref);
-  appRouter.go('/login');
+  if (_loggingOut) return;
+  _loggingOut = true;
+  try {
+    await _clearPrefs();
+    ref.read(backendSessionProvider.notifier).state = null;
+    ref.read(pixelAuthProvider.notifier).state = false;
+    ref.read(pixelUsernameProvider.notifier).state = 'listener';
+    _invalidateLibrary(ref);
+    appRouter.go('/login');
+  } finally {
+    _loggingOut = false;
+  }
 }
 
 /// Explicit disconnect: revoke the token server-side before local cleanup.

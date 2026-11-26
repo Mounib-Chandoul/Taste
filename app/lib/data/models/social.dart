@@ -19,6 +19,7 @@ class SocialProfile {
     required this.accent,
     required this.banner,
     required this.avatarUrl,
+    this.avatarVersion = '',
     required this.presence,
     required this.lastSeen,
     required this.online,
@@ -38,6 +39,7 @@ class SocialProfile {
         accent: (json['accent'] as String?) ?? '#7DCFFF',
         banner: (json['banner'] as String?) ?? '#23263D',
         avatarUrl: (json['avatar_url'] as String?) ?? '',
+        avatarVersion: (json['avatar_version'] as String?) ?? '',
         presence: (json['presence'] as String?) ?? 'online',
         lastSeen: (json['last_seen'] as num?)?.toDouble() ?? 0,
         online: json['online'] as bool? ?? false,
@@ -56,6 +58,7 @@ class SocialProfile {
   final String accent;
   final String banner;
   final String avatarUrl;
+  final String avatarVersion;
   final String presence;
   final double lastSeen;
   final bool online;
@@ -92,6 +95,7 @@ class SocialProfile {
     bool? friendsOnly,
     String? friendState,
     String? avatarUrl,
+    String? avatarVersion,
   }) =>
       SocialProfile(
         id: id,
@@ -105,6 +109,7 @@ class SocialProfile {
         accent: accent ?? this.accent,
         banner: banner ?? this.banner,
         avatarUrl: avatarUrl ?? this.avatarUrl,
+        avatarVersion: avatarVersion ?? this.avatarVersion,
         presence: presence ?? this.presence,
         lastSeen: lastSeen,
         online: online,

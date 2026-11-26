@@ -6,6 +6,10 @@ import '../../../core/core.dart';
 import '../../providers/app_providers.dart';
 import 'social_widgets.dart';
 
+/// Prevents a double tap from firing the same friend/DM action twice while a
+/// rebuild is in flight.
+final _pendingActions = <int>{};
+
 /// Read-only view of another account's profile, with friend/DM actions.
 class ProfileViewScreen extends ConsumerWidget {
   const ProfileViewScreen({super.key, required this.userId});
@@ -38,13 +42,17 @@ class ProfileViewScreen extends ConsumerWidget {
           final banner = socialColor(person.banner, colors.cardElevated);
           final isFriend = person.friendState == 'friend';
 
-          Future<void> act(Future<void> Function() call, String done) async {
+          Future<void> act(
+              int key, Future<void> Function() call, String done) async {
+            if (_pendingActions.contains(key)) return;
+            _pendingActions.add(key);
             try {
               await call();
-              ref.invalidate(socialPeopleProvider);
-              ref.invalidate(friendsProvider);
-              ref.invalidate(roomsProvider);
               if (context.mounted) {
+                // ref.invalidate throws once this widget leaves the tree.
+                ref.invalidate(socialPeopleProvider);
+                ref.invalidate(friendsProvider);
+                ref.invalidate(roomsProvider);
                 ScaffoldMessenger.of(context)
                     .showSnackBar(SnackBar(content: Text(done)));
               }
@@ -53,6 +61,8 @@ class ProfileViewScreen extends ConsumerWidget {
                 ScaffoldMessenger.of(context)
                     .showSnackBar(SnackBar(content: Text('$e')));
               }
+            } finally {
+              _pendingActions.remove(key);
             }
           }
 
@@ -167,7 +177,7 @@ class ProfileViewScreen extends ConsumerWidget {
                         'outgoing' => 'CANCEL REQUEST',
                         _ => 'ADD FRIEND',
                       },
-                      onTap: () => act(() async {
+                      onTap: () => act(person.id * 3, () async {
                         switch (person.friendState) {
                           case 'incoming':
                             await api.friendAccept(person.id);
@@ -180,6 +190,21 @@ class ProfileViewScreen extends ConsumerWidget {
                       }, 'Updated'),
                     ),
                   ),
+                  if (person.friendState == 'incoming') ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: PixelButton.label(
+                        label: 'DECLINE',
+                        color: colors.cardElevated,
+                        borderColor: colors.red,
+                        textColor: colors.red,
+                        onTap: () => act(
+                            person.id * 3 + 1,
+                            () => api.friendRemove(person.id),
+                            'Request declined'),
+                      ),
+                    ),
+                  ],
                   if (isFriend) ...[
                     const SizedBox(width: 10),
                     Expanded(
@@ -187,10 +212,10 @@ class ProfileViewScreen extends ConsumerWidget {
                         label: 'MESSAGE',
                         color: accent,
                         textColor: colors.card,
-                        onTap: () => act(() async {
+                        onTap: () => act(person.id * 3 + 2, () async {
                           final room = await api.openDm(person.id);
                           if (context.mounted) {
-                            context.go('/chat/${room.id}');
+                            context.push('/chat/${room.id}');
                           }
                         }, 'Opening DM...'),
                       ),

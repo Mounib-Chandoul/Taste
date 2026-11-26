@@ -1,6 +1,5 @@
 import 'dart:ui';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -80,8 +79,7 @@ class ArtistScreen extends ConsumerWidget {
         monthlyListeners: 0,
       ),
     );
-    final tracks =
-        allTracks.where((t) => t.artistId == artist.id).toList();
+    final tracks = allTracks.where((t) => t.artistId == artist.id).toList();
     final albums = _albumsFor(tracks);
 
     return Scaffold(
@@ -205,11 +203,12 @@ class ArtistScreen extends ConsumerWidget {
                                 child: ClipRRect(
                                   borderRadius: const BorderRadius.vertical(
                                       top: Radius.circular(10)),
-                                  child: CachedNetworkImage(
-                                    imageUrl: a.artUrl,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) => Container(
-                                        color: colors.cardElevated),
+                                  child: ArtworkImage(
+                                    label: a.title,
+                                    url: a.artUrl,
+                                    cacheWidth: 260,
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(10)),
                                   ),
                                 ),
                               ),
@@ -248,7 +247,8 @@ class ArtistScreen extends ConsumerWidget {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
-                  child: Text('No tracks found.', style: AppTypography.caption()),
+                  child:
+                      Text('No tracks found.', style: AppTypography.caption()),
                 ),
               )
             else
@@ -278,7 +278,6 @@ class ArtistScreen extends ConsumerWidget {
       bottomNavigationBar: SafeArea(
         top: false,
         child: MiniPlayer(
-          enableHero: false,
           onExpand: () => context.push('/now-playing'),
         ),
       ),
@@ -310,10 +309,12 @@ class _ArtistHeader extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        CachedNetworkImage(
-          imageUrl: artist.imageUrl,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => Container(color: colors.cardElevated),
+        ArtworkImage(
+          label: artist.name,
+          url: artist.imageUrl,
+          cacheWidth: 600,
+          showInitials: false,
+          icon: PhosphorIconsRegular.user,
         ),
         BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -359,11 +360,13 @@ class _ArtistHeader extends StatelessWidget {
                         ],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CachedNetworkImage(
-                        imageUrl: artist.imageUrl,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) =>
-                            Container(color: colors.cardElevated),
+                      child: ArtworkImage(
+                        label: artist.name,
+                        url: artist.imageUrl,
+                        size: 120,
+                        circle: true,
+                        cacheWidth: 240,
+                        icon: PhosphorIconsRegular.user,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -376,8 +379,9 @@ class _ArtistHeader extends StatelessWidget {
                             artist.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.title(color: colors.textPrimary)
-                                .copyWith(fontSize: 18),
+                            style:
+                                AppTypography.title(color: colors.textPrimary)
+                                    .copyWith(fontSize: 18),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -455,10 +459,11 @@ class _TrackRow extends StatelessWidget {
               border: Border.all(color: colors.border, width: 2),
             ),
             clipBehavior: Clip.antiAlias,
-            child: CachedNetworkImage(
-              imageUrl: track.albumArtUrl,
-              fit: BoxFit.cover,
-              errorWidget: (_, __, ___) => Container(color: colors.cardElevated),
+            child: ArtworkImage(
+              label: '${track.title} ${track.artist}',
+              url: track.albumArtUrl,
+              size: 42,
+              cacheWidth: 120,
             ),
           ),
           const SizedBox(width: 10),

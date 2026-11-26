@@ -6,7 +6,7 @@ class MockData {
   static const user = UserProfile(
     username: 'Salty',
     handle: '@saltywave',
-    avatarUrl: 'https://i.pravatar.cc/300?img=12',
+    avatarUrl: '',
     dailyMinutesGoal: 120,
     dailyMinutesListened: 74,
   );
@@ -41,7 +41,7 @@ class MockData {
     Artist(
       id: 'a1',
       name: 'Neon Koi',
-      imageUrl: 'https://picsum.photos/seed/artist1/400/400',
+      imageUrl: '',
       monthlyListeners: 1240030,
       bio: 'Synth-soaked dreams from midnight rooftops.',
       genres: ['synthwave', 'chillwave'],
@@ -49,7 +49,7 @@ class MockData {
     Artist(
       id: 'a2',
       name: 'Pixel Shrine',
-      imageUrl: 'https://picsum.photos/seed/artist2/400/400',
+      imageUrl: '',
       monthlyListeners: 842110,
       bio: '8-bit hymns for fluorescent temples.',
       genres: ['chiptune', 'ambient'],
@@ -57,7 +57,7 @@ class MockData {
     Artist(
       id: 'a3',
       name: 'Lavender Static',
-      imageUrl: 'https://picsum.photos/seed/artist3/400/400',
+      imageUrl: '',
       monthlyListeners: 2100450,
       bio: 'Noise, velvet, and violet skies.',
       genres: ['dreampop', 'shoegaze'],
@@ -65,7 +65,7 @@ class MockData {
     Artist(
       id: 'a4',
       name: 'CRT Ghost',
-      imageUrl: 'https://picsum.photos/seed/artist4/400/400',
+      imageUrl: '',
       monthlyListeners: 560320,
       bio: 'Haunting the scanlines between stations.',
       genres: ['lofi', 'electronica'],
@@ -73,7 +73,7 @@ class MockData {
     Artist(
       id: 'a5',
       name: 'Midnight Compiler',
-      imageUrl: 'https://picsum.photos/seed/artist5/400/400',
+      imageUrl: '',
       monthlyListeners: 390880,
       bio: 'Beats that build clean at 3AM.',
       genres: ['idm', 'techno'],
@@ -81,7 +81,7 @@ class MockData {
     Artist(
       id: 'a6',
       name: 'Sakura Modem',
-      imageUrl: 'https://picsum.photos/seed/artist6/400/400',
+      imageUrl: '',
       monthlyListeners: 975400,
       bio: 'Dial-up love songs in bloom.',
       genres: ['city pop', 'future funk'],
@@ -89,7 +89,7 @@ class MockData {
     Artist(
       id: 'a7',
       name: 'Velvet Kernel',
-      imageUrl: 'https://picsum.photos/seed/artist7/400/400',
+      imageUrl: '',
       monthlyListeners: 445210,
       bio: 'Soft cores, hard grooves.',
       genres: ['jazztronica', 'downtempo'],
@@ -97,7 +97,7 @@ class MockData {
     Artist(
       id: 'a8',
       name: 'Tokyo Rainbus',
-      imageUrl: 'https://picsum.photos/seed/artist8/400/400',
+      imageUrl: '',
       monthlyListeners: 1330780,
       bio: 'Window-seat melodies for neon commutes.',
       genres: ['lofi hip hop', 'jazz'],
@@ -111,7 +111,7 @@ class MockData {
       artist: 'Neon Koi',
       artistId: 'a1',
       album: 'Afterglow District',
-      albumArtUrl: 'https://picsum.photos/seed/track1/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 42),
       lyrics: [
         'Boot sequence humming low,',
@@ -128,7 +128,7 @@ class MockData {
       artist: 'CRT Ghost',
       artistId: 'a4',
       album: 'Phosphor Sleep',
-      albumArtUrl: 'https://picsum.photos/seed/track2/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 5),
       lyrics: [
         'A quiet signal through the haze,',
@@ -143,7 +143,7 @@ class MockData {
       artist: 'Lavender Static',
       artistId: 'a3',
       album: 'Soft Noise',
-      albumArtUrl: 'https://picsum.photos/seed/track3/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 18),
     ),
     Track(
@@ -152,7 +152,7 @@ class MockData {
       artist: 'Midnight Compiler',
       artistId: 'a5',
       album: 'Segfault Ballet',
-      albumArtUrl: 'https://picsum.photos/seed/track4/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 5, seconds: 11),
     ),
     Track(
@@ -161,7 +161,7 @@ class MockData {
       artist: 'Sakura Modem',
       artistId: 'a6',
       album: '56k Spring',
-      albumArtUrl: 'https://picsum.photos/seed/track5/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 55),
       lyrics: [
         'Hold the line, the petals fall,',
@@ -175,7 +175,7 @@ class MockData {
       artist: 'Tokyo Rainbus',
       artistId: 'a8',
       album: 'Window Seat',
-      albumArtUrl: 'https://picsum.photos/seed/track6/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 2, seconds: 58),
     ),
     Track(
@@ -184,7 +184,7 @@ class MockData {
       artist: 'Pixel Shrine',
       artistId: 'a2',
       album: 'Bit Temple',
-      albumArtUrl: 'https://picsum.photos/seed/track7/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 21),
     ),
     Track(
@@ -193,7 +193,7 @@ class MockData {
       artist: 'Velvet Kernel',
       artistId: 'a7',
       album: 'Soft Core',
-      albumArtUrl: 'https://picsum.photos/seed/track8/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 33),
     ),
     Track(
@@ -202,7 +202,7 @@ class MockData {
       artist: 'Neon Koi',
       artistId: 'a1',
       album: 'Afterglow District',
-      albumArtUrl: 'https://picsum.photos/seed/track9/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 47),
     ),
     Track(
@@ -211,7 +211,7 @@ class MockData {
       artist: 'CRT Ghost',
       artistId: 'a4',
       album: 'Phosphor Sleep',
-      albumArtUrl: 'https://picsum.photos/seed/track10/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 44),
     ),
     Track(
@@ -220,7 +220,7 @@ class MockData {
       artist: 'Lavender Static',
       artistId: 'a3',
       album: 'Soft Noise',
-      albumArtUrl: 'https://picsum.photos/seed/track11/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 9),
     ),
     Track(
@@ -229,7 +229,7 @@ class MockData {
       artist: 'Midnight Compiler',
       artistId: 'a5',
       album: 'Segfault Ballet',
-      albumArtUrl: 'https://picsum.photos/seed/track12/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 2),
     ),
     Track(
@@ -238,7 +238,7 @@ class MockData {
       artist: 'Sakura Modem',
       artistId: 'a6',
       album: '56k Spring',
-      albumArtUrl: 'https://picsum.photos/seed/track13/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 26),
     ),
     Track(
@@ -247,7 +247,7 @@ class MockData {
       artist: 'Tokyo Rainbus',
       artistId: 'a8',
       album: 'Window Seat',
-      albumArtUrl: 'https://picsum.photos/seed/track14/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 51),
     ),
     Track(
@@ -256,7 +256,7 @@ class MockData {
       artist: 'Pixel Shrine',
       artistId: 'a2',
       album: 'Bit Temple',
-      albumArtUrl: 'https://picsum.photos/seed/track15/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 2, seconds: 47),
     ),
     Track(
@@ -265,7 +265,7 @@ class MockData {
       artist: 'Velvet Kernel',
       artistId: 'a7',
       album: 'Soft Core',
-      albumArtUrl: 'https://picsum.photos/seed/track16/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 15),
     ),
     Track(
@@ -274,7 +274,7 @@ class MockData {
       artist: 'Neon Koi',
       artistId: 'a1',
       album: 'Afterglow District',
-      albumArtUrl: 'https://picsum.photos/seed/track17/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 29),
     ),
     Track(
@@ -283,7 +283,7 @@ class MockData {
       artist: 'Lavender Static',
       artistId: 'a3',
       album: 'Soft Noise',
-      albumArtUrl: 'https://picsum.photos/seed/track18/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 4, seconds: 38),
     ),
     Track(
@@ -292,7 +292,7 @@ class MockData {
       artist: 'Tokyo Rainbus',
       artistId: 'a8',
       album: 'Window Seat',
-      albumArtUrl: 'https://picsum.photos/seed/track19/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 14),
     ),
     Track(
@@ -301,7 +301,7 @@ class MockData {
       artist: 'Sakura Modem',
       artistId: 'a6',
       album: '56k Spring',
-      albumArtUrl: 'https://picsum.photos/seed/track20/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 2, seconds: 39),
     ),
     Track(
@@ -310,7 +310,7 @@ class MockData {
       artist: 'Midnight Compiler',
       artistId: 'a5',
       album: 'Segfault Ballet',
-      albumArtUrl: 'https://picsum.photos/seed/track21/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 5, seconds: 3),
     ),
     Track(
@@ -319,7 +319,7 @@ class MockData {
       artist: 'Pixel Shrine',
       artistId: 'a2',
       album: 'Bit Temple',
-      albumArtUrl: 'https://picsum.photos/seed/track22/400/400',
+      albumArtUrl: '',
       duration: Duration(minutes: 3, seconds: 36),
     ),
   ];
@@ -329,42 +329,42 @@ class MockData {
       id: 'p1',
       title: 'Night Rice',
       description: 'Cozy synths for late terminal sessions.',
-      coverUrl: 'https://picsum.photos/seed/pl1/400/400',
+      coverUrl: '',
       trackIds: ['t1', 't2', 't4', 't7', 't9', 't12'],
     ),
     Playlist(
       id: 'p2',
       title: 'Lavender Drive',
       description: 'Soft-focus beats on a violet highway.',
-      coverUrl: 'https://picsum.photos/seed/pl2/400/400',
+      coverUrl: '',
       trackIds: ['t3', 't5', 't11', 't13', 't18', 't20'],
     ),
     Playlist(
       id: 'p3',
       title: 'Compile at 3AM',
       description: 'High-focus electronica for deep work.',
-      coverUrl: 'https://picsum.photos/seed/pl3/400/400',
+      coverUrl: '',
       trackIds: ['t4', 't12', 't21', 't8', 't16'],
     ),
     Playlist(
       id: 'p4',
       title: 'Window Seat FM',
       description: 'Rainy commutes and glowing skylines.',
-      coverUrl: 'https://picsum.photos/seed/pl4/400/400',
+      coverUrl: '',
       trackIds: ['t6', 't14', 't19', 't10', 't2'],
     ),
     Playlist(
       id: 'p5',
       title: 'Pixel Bloom',
       description: 'Chiptune petals and arcade sunsets.',
-      coverUrl: 'https://picsum.photos/seed/pl5/400/400',
+      coverUrl: '',
       trackIds: ['t7', 't15', 't22', 't1', 't17'],
     ),
     Playlist(
       id: 'p6',
-      title: 'Made For You: Soft Glow',
+      title: 'Late Night Blend',
       description: 'A mellow blend tuned to your late-night taste.',
-      coverUrl: 'https://picsum.photos/seed/pl6/400/400',
+      coverUrl: '',
       trackIds: ['t8', 't16', 't3', 't11', 't6', 't14'],
     ),
   ];
@@ -389,7 +389,4 @@ class MockData {
         trackById('t14'),
         trackById('t4'),
       ];
-
-  static List<Playlist> madeForYou() =>
-      [playlists[5], playlists[1], playlists[3]];
 }

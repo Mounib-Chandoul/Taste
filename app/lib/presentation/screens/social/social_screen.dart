@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/core.dart';
 import '../../../data/models/models.dart';
+import '../../app_router.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/session_actions.dart';
 import 'social_widgets.dart';
 
 /// The fifth tab: friends, channels, DMs and song recommendations.
@@ -19,7 +21,7 @@ class SocialScreen extends ConsumerStatefulWidget {
 }
 
 class _SocialScreenState extends ConsumerState<SocialScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tabs;
   Timer? _poll;
   String? _error;
@@ -28,31 +30,61 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    WidgetsBinding.instance.addObserver(this);
+    _tabs = TabController(length: 4, vsync: this);
+    _tabs.addListener(() {
+      if (!mounted || _error == null) return;
+      setState(() => _error = null);
+    });
+    _startPolling();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _startPolling();
+    }
+  }
+
+  void _startPolling() {
+    if (_poll != null) return;
     _poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted) ref.invalidate(roomsProvider);
+      // This screen stays alive in the PageView while other tabs are shown.
+      if (!mounted || ref.read(shellTabProvider) != 3) return;
+      final route = appRouter.routerDelegate.currentConfiguration.uri.path;
+      // A chat screen has its own polling loop; don't duplicate requests.
+      if (route.startsWith('/chat/')) return;
+      ref.invalidate(roomsProvider);
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tabs.dispose();
     super.dispose();
   }
 
   Future<void> _act(Future<void> Function() action, String done) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await action();
-      ref.invalidate(socialPeopleProvider);
-      ref.invalidate(socialProfileProvider);
-      ref.invalidate(friendsProvider);
-      ref.invalidate(roomsProvider);
+      // ref.invalidate throws after dispose, so it must be guarded too.
       if (mounted) {
+        ref.invalidate(socialPeopleProvider);
+        ref.invalidate(socialProfileProvider);
+        ref.invalidate(friendsProvider);
+        ref.invalidate(roomsProvider);
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(done)));
       }
@@ -64,11 +96,24 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
   }
 
   Future<void> _friendAction(SocialProfile person) async {
+    await _friendRequest(person, decline: false);
+  }
+
+  Future<void> _decline(SocialProfile person) async {
+    await _friendRequest(person, decline: true);
+  }
+
+  Future<void> _friendRequest(SocialProfile person,
+      {required bool decline}) async {
     final api = ref.read(socialApiProvider);
-    if (api == null) return;
+    if (api == null || _busy) return;
     switch (person.friendState) {
       case 'incoming':
-        await _act(() => api.friendAccept(person.id), 'Friend added');
+        if (decline) {
+          await _act(() => api.friendRemove(person.id), 'Request declined');
+        } else {
+          await _act(() => api.friendAccept(person.id), 'Friend added');
+        }
         break;
       case 'friend':
         await _act(() => api.friendRemove(person.id), 'Friend removed');
@@ -81,63 +126,131 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
     }
   }
 
+  Future<void> _joinRoom() async {
+    final api = ref.read(socialApiProvider);
+    if (api == null || _busy) return;
+    final idController = TextEditingController();
+    try {
+      final id = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: context.colors.card,
+          title: Text('join channel', style: AppTypography.title()),
+          content: TextField(
+            controller: idController,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            style: AppTypography.body(),
+            decoration:
+                const InputDecoration(labelText: 'ROOM ID SHARED BY A FRIEND'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('CANCEL')),
+            TextButton(
+                onPressed: () =>
+                    Navigator.pop(ctx, int.tryParse(idController.text.trim())),
+                child: const Text('JOIN')),
+          ],
+        ),
+      );
+      if (id == null || id <= 0) return;
+      await _act(() async {
+        final room = await api.joinRoom(id);
+        if (mounted) {
+          ref.invalidate(roomsProvider);
+          context.push('/chat/${room.id}');
+        }
+      }, 'Joined channel');
+    } finally {
+      idController.dispose();
+    }
+  }
+
   Future<void> _openDm(SocialProfile person) async {
     final api = ref.read(socialApiProvider);
     if (api == null) return;
     await _act(() async {
       final room = await api.openDm(person.id);
-      ref.invalidate(roomsProvider);
-      if (mounted) context.push('/chat/${room.id}');
+      if (mounted) {
+        ref.invalidate(roomsProvider);
+        context.push('/chat/${room.id}');
+      }
     }, 'Opening DM...');
   }
 
   Future<void> _createRoom() async {
     final api = ref.read(socialApiProvider);
-    if (api == null) return;
+    final colors = context.colors;
+    if (api == null || _busy) return;
     final name = TextEditingController();
     final topic = TextEditingController();
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: context.colors.card,
-        title: Text('new channel', style: AppTypography.title()),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              autofocus: true,
-              maxLength: 64,
-              style: AppTypography.body(),
-              decoration: const InputDecoration(labelText: 'CHANNEL NAME'),
+    final validation = ValueNotifier<String?>(null);
+    try {
+      final created = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => ValueListenableBuilder<String?>(
+          valueListenable: validation,
+          builder: (context, error, _) => AlertDialog(
+            backgroundColor: context.colors.card,
+            title: Text('new channel', style: AppTypography.title()),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  autofocus: true,
+                  maxLength: 64,
+                  style: AppTypography.body(),
+                  decoration: const InputDecoration(labelText: 'CHANNEL NAME'),
+                ),
+                TextField(
+                  controller: topic,
+                  maxLength: 160,
+                  style: AppTypography.body(),
+                  decoration:
+                      const InputDecoration(labelText: 'TOPIC (OPTIONAL)'),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(error,
+                        style: AppTypography.caption(color: colors.red)),
+                  ),
+              ],
             ),
-            TextField(
-              controller: topic,
-              maxLength: 160,
-              style: AppTypography.body(),
-              decoration: const InputDecoration(labelText: 'TOPIC (OPTIONAL)'),
-            ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('CANCEL'),
+              ),
+              TextButton(
+                onPressed: () {
+                  if (name.text.trim().isEmpty) {
+                    validation.value = 'Give the channel a name first.';
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('CREATE'),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('CANCEL'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('CREATE'),
-          ),
-        ],
-      ),
-    );
-    if (created != true || name.text.trim().isEmpty) return;
-    await _act(
-      () async {
-        await api.createRoom(name.text.trim(), topic.text.trim());
-      },
-      'Channel created — share the server URL so friends can join',
-    );
+      );
+      if (created != true) return;
+      await _act(
+        () async {
+          await api.createRoom(name.text.trim(), topic.text.trim());
+        },
+        'Channel created — share the room ID so friends can join',
+      );
+    } finally {
+      validation.dispose();
+      name.dispose();
+      topic.dispose();
+    }
   }
 
   @override
@@ -157,7 +270,29 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Text('Social', style: AppTypography.display()),
+          child: Row(
+            children: [
+              Text('Social', style: AppTypography.display()),
+              const Spacer(),
+              PixelButton.icon(
+                icon: Icons.qr_code_rounded,
+                size: 42,
+                iconSize: 22,
+                color: colors.accent,
+                iconColor: colors.card,
+                tooltip: 'Add friend by QR code',
+                onTap: () => context.push('/add-friend'),
+              ),
+              const SizedBox(width: 8),
+              PixelButton.icon(
+                icon: Icons.group_add_outlined,
+                size: 42,
+                iconSize: 22,
+                tooltip: 'Join a channel by ID',
+                onTap: _joinRoom,
+              ),
+            ],
+          ),
         ),
         if (_error != null)
           Padding(
@@ -188,10 +323,20 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                           unselectedLabelColor: colors.textSecondary,
                           indicatorColor: colors.accent,
                           indicatorWeight: 3,
-                          tabs: const [
-                            Tab(text: 'CHATS'),
-                            Tab(text: 'FRIENDS'),
-                            Tab(text: 'DISCOVER'),
+                          tabs: [
+                            const Tab(text: 'CHATS'),
+                            Tab(
+                              child: Badge.count(
+                                count: people.people
+                                    .where((p) => p.friendState == 'incoming')
+                                    .length,
+                                isLabelVisible: people.people
+                                    .any((p) => p.friendState == 'incoming'),
+                                child: const Text('REQUESTS'),
+                              ),
+                            ),
+                            const Tab(text: 'FRIENDS'),
+                            const Tab(text: 'DISCOVER'),
                           ],
                         ),
                         Expanded(
@@ -201,6 +346,19 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                               _RoomsTab(
                                 async: roomsAsync,
                                 onCreate: _createRoom,
+                                onRetry: () => ref.invalidate(roomsProvider),
+                              ),
+                              _PeopleTab(
+                                people: people.people
+                                    .where((p) => p.friendState == 'incoming')
+                                    .toList(),
+                                busy: _busy,
+                                onAction: _friendAction,
+                                onDecline: _decline,
+                                onDm: _openDm,
+                                empty: 'No pending requests. Scan a QR code or '
+                                    'find someone in DISCOVER.',
+                                allowAdd: false,
                               ),
                               _PeopleTab(
                                 people: people.people
@@ -208,6 +366,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                                     .toList(),
                                 busy: _busy,
                                 onAction: _friendAction,
+                                onDecline: _decline,
                                 onDm: _openDm,
                                 empty:
                                     'No friends yet — find people in DISCOVER.',
@@ -217,6 +376,7 @@ class _SocialScreenState extends ConsumerState<SocialScreen>
                                 people: people.people,
                                 busy: _busy,
                                 onAction: _friendAction,
+                                onDecline: _decline,
                                 onDm: _openDm,
                                 empty:
                                     'You are the only one here. Share the APK '
@@ -268,10 +428,25 @@ class _MeCard extends StatelessWidget {
                 ],
               ),
             ),
-            PixelButton.label(
-              label: 'EDIT',
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              onTap: () => context.push('/profile/edit'),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PixelButton.label(
+                  label: 'QR ADD',
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  color: accent,
+                  textColor: colors.card,
+                  onTap: () => context.push('/add-friend'),
+                ),
+                const SizedBox(height: 5),
+                PixelButton.label(
+                  label: 'EDIT',
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  onTap: () => context.push('/profile/edit'),
+                ),
+              ],
             ),
           ],
         ),
@@ -284,10 +459,12 @@ class _RoomsTab extends StatelessWidget {
   const _RoomsTab({
     required this.async,
     required this.onCreate,
+    required this.onRetry,
   });
 
   final AsyncValue<List<ChatRoom>> async;
   final VoidCallback onCreate;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -298,7 +475,7 @@ class _RoomsTab extends StatelessWidget {
           loading: () => const SocialLoading(label: 'loading channels...'),
           error: (error, _) => SocialError(
             '$error',
-            onRetry: () {},
+            onRetry: onRetry,
           ),
           data: (rooms) {
             if (rooms.isEmpty) {
@@ -426,6 +603,7 @@ class _PeopleTab extends StatelessWidget {
     required this.people,
     required this.busy,
     required this.onAction,
+    required this.onDecline,
     required this.onDm,
     required this.empty,
     required this.allowAdd,
@@ -434,6 +612,7 @@ class _PeopleTab extends StatelessWidget {
   final List<SocialProfile> people;
   final bool busy;
   final Future<void> Function(SocialProfile) onAction;
+  final Future<void> Function(SocialProfile) onDecline;
   final Future<void> Function(SocialProfile) onDm;
   final String empty;
   final bool allowAdd;
@@ -514,6 +693,20 @@ class _PeopleTab extends StatelessWidget {
                       ),
                     ),
                   if (state == 'friend') const SizedBox(width: 8),
+                  if (state == 'incoming') ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: PixelButton.label(
+                        label: 'DECLINE',
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 7),
+                        color: colors.cardElevated,
+                        borderColor: colors.red,
+                        textColor: colors.red,
+                        onTap: busy ? null : () => onDecline(person),
+                      ),
+                    ),
+                  ],
                   if (allowAdd || state != 'none')
                     Expanded(
                       child: PixelButton.label(

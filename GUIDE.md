@@ -137,8 +137,11 @@ on the same network (or Tailscale)?
 
 The bottom bar on phones (or the side rail on larger screens) has five tabs:
 
-- **Home** — recently added/random picks and the mini player. The `+ / −`
-  controls adjust how much space the mini player takes.
+- **Home** — recently added/random picks, the mixing-desk **volume** card and
+  the mini player. Drag or tap the vertical LED fader, tap/drag the horizontal
+  meter, scroll over the fader with a mouse, or use `+ / −`. Tap the speaker dial
+  to mute and again to restore the last audible level. The `+ / −` controls also
+  adjust how much space the mini player takes.
 - **Search** — type any part of a title, artist or album. Partial and mid-word
   searches work (`midn`, `ght cit`); genre chips such as *synthwave*, *lofi*,
   *ambient* and *techno* jump to matching tracks.
@@ -266,17 +269,26 @@ friend needs only the APK, the Server URL and an account.
    ADD USER** (role LISTENER).
 2. Send them the APK, the Server URL and their credentials.
 3. In **Social → DISCOVER** you'll see everyone on that server. Tap **ADD**;
-   they'll see **ACCEPT** on their side. Accepting makes you friends. Tapping
-   **ADD** on an incoming request accepts it immediately.
+   they'll see the request under **REQUESTS**. Nothing is auto-accepted: they
+   must tap **ACCEPT**. You can **DECLINE** a request you don't want.
+4. Faster: both people tap **QR ADD** in Social. Show **MY CODE** and scan the
+   other phone's code in the **SCAN** tab. The code carries the server URL, your
+   ID and username — no password or token. You can also copy the invite text or
+   enter the short numeric ID by hand (that uses your current server, so check
+   the URL first).
 
 ### Talk
 
 - **MESSAGE** on a friend opens a direct message. DMs are private to the two of
   you and reuse the same conversation every time.
 - The floating **+** button on **CHATS** creates a public channel with a name
-  and topic. Any member can **JOIN** it from the room list, then chat there.
-- Messages update about every four seconds — no socket, no extra port, works
-  through Tailscale Funnel. Unread counts appear on the room list.
+  and topic. Share the channel ID with friends; they use the **group+** button
+  in the Social header to **JOIN** it, or join from the room list.
+- Messages update about every four seconds while the chat screen is open — no
+  socket, no extra port, works through Tailscale Funnel. Unread counts appear on
+  the room list. Polling pauses when the app is in the background.
+- Busy rooms keep the newest 50 messages. Use **LOAD OLDER MESSAGES** at the top
+  to page back through the history.
 - Tap a message to add a reaction (❤️, 🔥, 😂, 👍, 😮, 😢, 🎵, 🙌). Long-press
   your own message to delete it for everyone.
 - Tap a room's **members** button in the header to see who's there.
@@ -292,8 +304,8 @@ ID is shared — no files are uploaded and nothing leaves your server.
 
 **Social → EDIT** (or your profile card) opens profile customization:
 
-- **Avatar** — pick an image from the gallery; it's resized on the phone before
-  upload and stored on your server.
+- **Avatar** — take a photo or pick an image from the gallery; it's cropped
+  square and resized on the phone before upload, and stored on your server.
 - **Banner** and **accent** — solid hex colors; tap the swatches or the color
   button for the full picker.
 - **Display name**, **bio**, **status emoji** and **status text** — for example

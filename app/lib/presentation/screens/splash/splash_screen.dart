@@ -47,7 +47,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     });
   }
 
-  Future<void> _tryRestore() async {
+  Future<void>? _restore;
+
+  Future<void> _tryRestore() => _restore ??= _doRestore();
+
+  Future<void> _doRestore() async {
     final session = await restoreSession(ref);
     if (!mounted) return;
     if (session != null) {
@@ -147,7 +151,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           final isLast = i == _lines.length - 1;
                           final color = line.startsWith('[ OK ]')
                               ? colors.green
-                              : (isLast && !_done ? colors.yellow : colors.cyan);
+                              : (isLast && !_done
+                                  ? colors.yellow
+                                  : colors.cyan);
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Text(

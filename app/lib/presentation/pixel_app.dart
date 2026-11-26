@@ -5,11 +5,27 @@ import '../core/core.dart';
 import 'app_router.dart';
 import 'providers/app_providers.dart';
 
-class PixelApp extends ConsumerWidget {
+class PixelApp extends ConsumerStatefulWidget {
   const PixelApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PixelApp> createState() => _PixelAppState();
+}
+
+class _PixelAppState extends ConsumerState<PixelApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Mirror auth into a ValueListenable so GoRouter can redirect on login,
+    // 401 logout and guest entry without rebuilding the whole MaterialApp.
+    routerAuth.value = ref.read(pixelAuthProvider);
+    ref.listen(pixelAuthProvider, (_, signedIn) {
+      if (signedIn != routerAuth.value) routerAuth.value = signedIn;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = ref.watch(themeControllerProvider);
     final router = appRouter;
     return MaterialApp.router(

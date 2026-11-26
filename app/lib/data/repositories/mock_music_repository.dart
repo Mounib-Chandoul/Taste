@@ -21,9 +21,6 @@ class MockMusicRepository implements MusicRepository {
   Future<List<Track>> getRecentlyPlayed() async => MockData.recentlyPlayed();
 
   @override
-  Future<List<Playlist>> getMadeForYou() async => MockData.madeForYou();
-
-  @override
   Future<List<Track>> searchTracks(String query) async {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return MockData.tracks;

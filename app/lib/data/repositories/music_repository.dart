@@ -6,7 +6,6 @@ abstract class MusicRepository {
   Future<List<Track>> getTracks();
   Future<List<Playlist>> getPlaylists();
   Future<List<Track>> getRecentlyPlayed();
-  Future<List<Playlist>> getMadeForYou();
   Future<List<Track>> searchTracks(String query);
 
   /// Ranked search. The backend implementation delegates to `/api/search`;
