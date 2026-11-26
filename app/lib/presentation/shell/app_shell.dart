@@ -227,7 +227,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             children: [
               Expanded(child: pageView),
               mini,
-              _BottomNav(index: index, unread: unread, onSelect: _goTo),
+              _BottomNav(index: index, onSelect: _goTo),
             ],
           ),
         ),
@@ -365,11 +365,9 @@ class _RailButton extends StatelessWidget {
 class _BottomNav extends StatelessWidget {
   const _BottomNav({
     required this.index,
-    required this.unread,
     required this.onSelect,
   });
   final int index;
-  final int unread;
   final ValueChanged<int> onSelect;
 
   @override
@@ -393,7 +391,6 @@ class _BottomNav extends StatelessWidget {
                   item: _navItems[i],
                   selected: i == index,
                   dotColor: colors.accentCycle[i % colors.accentCycle.length],
-                  unread: i == 3 ? unread : 0,
                   onTap: () => onSelect(i),
                 ),
             ],
@@ -409,13 +406,11 @@ class _BottomNavItem extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.dotColor,
-    required this.unread,
     required this.onTap,
   });
   final _NavItem item;
   final bool selected;
   final Color dotColor;
-  final int unread;
   final VoidCallback onTap;
 
   @override
@@ -439,15 +434,10 @@ class _BottomNavItem extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Badge.count(
-              count: unread,
-              backgroundColor: colors.accent,
-              textStyle: AppTypography.label(color: colors.card),
-              child: Icon(
-                selected ? item.activeIcon : item.icon,
-                size: 22,
-                color: selected ? colors.accent : colors.textSecondary,
-              ),
+            Icon(
+              selected ? item.activeIcon : item.icon,
+              size: 22,
+              color: selected ? colors.accent : colors.textSecondary,
             ),
             const SizedBox(height: 4),
             Container(
