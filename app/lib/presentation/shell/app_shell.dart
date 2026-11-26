@@ -13,6 +13,7 @@ import '../screens/home/home_screen.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/library/library_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/social/social_screen.dart';
 
 class _NavItem {
   const _NavItem(this.icon, this.activeIcon, this.label);
@@ -27,6 +28,8 @@ const _navItems = <_NavItem>[
       PhosphorIconsFill.magnifyingGlass, 'Search'),
   _NavItem(
       PhosphorIconsRegular.playlist, PhosphorIconsFill.playlist, 'Library'),
+  _NavItem(
+      PhosphorIconsRegular.chatCircle, PhosphorIconsFill.chatCircle, 'Social'),
   _NavItem(PhosphorIconsRegular.gearSix, PhosphorIconsFill.gearSix, 'Settings'),
 ];
 
@@ -102,6 +105,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       const HomeScreen(),
       const SearchScreen(),
       const LibraryScreen(),
+      const SocialScreen(),
       const SettingsScreen(),
     ];
 

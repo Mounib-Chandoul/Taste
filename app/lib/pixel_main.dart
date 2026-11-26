@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/theme/app_colors.dart';
 import 'presentation/pixel_app.dart';
@@ -52,25 +51,9 @@ Future<void> main() async {
     debugPrint('JustAudioBackground.init failed: $e');
   }
 
-  // Restore appearance before the first frame so the dark palette never
-  // flashes the default; provider overrides seed the controller.
-  ThemeState initialTheme = const ThemeState(
-    preset: ThemePreset.tokyo,
-    accent: AppColors.defaultAccent,
-  );
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString(ThemeController.presetKey);
-    final preset = ThemePreset.values.firstWhere(
-      (p) => p.name == name,
-      orElse: () => ThemePreset.tokyo,
-    );
-    final savedAccent = prefs.getInt(ThemeController.accentKey);
-    initialTheme = ThemeState(
-      preset: preset,
-      accent: savedAccent == null ? preset.palette.accent : Color(savedAccent),
-    );
-  } catch (_) {}
+  // Restore appearance before the first frame so neither the default palette
+  // nor the default shape flashes. The provider is seeded with the full state.
+  final initialTheme = await ThemeController.restore();
 
   runApp(
     ProviderScope(

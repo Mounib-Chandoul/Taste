@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_style.dart';
 
 /// Neo-brutalist card: rounded rectangle, thick border, hard offset shadow.
 ///
@@ -60,10 +61,13 @@ class _PixelCardState extends State<PixelCard> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = context.style;
     final bg = widget.color ?? colors.card;
     final border = widget.borderColor ?? colors.border;
     final shadow = widget.shadowColor ?? colors.hardShadow;
-    final full = widget.shadowOffset;
+    final radius = style.radius(widget.radius);
+    final borderWidth = style.outline(widget.borderWidth);
+    final full = style.shadow(widget.shadowOffset);
     final currentOffset = _isPressed ? Offset.zero : full;
 
     Widget card = AnimatedContainer(
@@ -77,8 +81,8 @@ class _PixelCardState extends State<PixelCard> {
       margin: widget.margin,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(widget.radius),
-        border: Border.all(color: border, width: widget.borderWidth),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: border, width: borderWidth),
         boxShadow: [
           BoxShadow(
             color: shadow,
@@ -89,10 +93,10 @@ class _PixelCardState extends State<PixelCard> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular((widget.radius - widget.borderWidth)
-            .clamp(0.0, widget.radius)),
+        borderRadius:
+            BorderRadius.circular((radius - borderWidth).clamp(0.0, radius)),
         child: Padding(
-          padding: widget.padding ?? EdgeInsets.zero,
+          padding: style.insets(widget.padding),
           child: widget.child,
         ),
       ),

@@ -33,6 +33,12 @@ no cloud account, no transcoding, no subscription.
 - **Phone ↔ monitor layouts** — shared breakpoints, capped text scaling and
   fitted control rows keep the pixel UI aligned on small phones and wide
   monitors.
+- **Full theme editor** — six palettes, custom accent and per-color overrides,
+  grid/dots/flat canvas, font choice, radius, outline, shadow depth, spacing and
+  text size. Everything applies live and is saved on the device.
+- **Social without calls** — friends, DMs, channels, reactions, expiring status,
+  presence, customizable avatars/banners and song recommendations. Stored in the
+  same SQLite database; short polling, no WebSocket port or cloud chat service.
 - **No transcoding** — original bytes are streamed; the client decodes them.
 
 ## Layout
@@ -45,6 +51,9 @@ music-lab/
 ├── kit/      Self-host setup guide + one-click server launchers
 └── scripts/  build_kit.py (packages the self-host ZIP)
 ```
+
+**New here? Start with the [complete guide](GUIDE.md)** — install either APK,
+first login, every feature, customization and troubleshooting.
 
 Key docs: [server setup](server/README.md),
 [music folders & tagging](server/MUSIC_SETUP.md),
@@ -186,15 +195,20 @@ Your real `.env`, database, cover cache and token secret are git-ignored.
 `/api` calls. Endpoints: `/health`, `/api/status`, `/api/library`,
 `/api/search`, `/api/genres`, `/api/random`, `/api/stream/{id}`,
 `/api/download/{id}`, `/api/cover/{id}`, `/api/playlists`, `/api/scan`,
-`/api/logout`. See the [server README](server/README.md#api-contract) for details.
+`/api/logout`, plus `/api/social/*` (profile, people, friends, rooms, messages,
+reactions, presence). See the [server README](server/README.md#api-contract)
+for details.
 
 ## Tests
 
 ```powershell
-# backend (49 checks, no real library touched)
+# backend (177 checks total, no real library touched)
 cd server
 .\.venv\Scripts\python.exe test_backend.py
 .\.venv\Scripts\python.exe test_migration.py
+.\.venv\Scripts\python.exe test_security.py
+.\.venv\Scripts\python.exe test_users.py
+.\.venv\Scripts\python.exe test_social.py
 
 # client
 cd ..\app

@@ -12,6 +12,7 @@ import '../../../domain/audio/playback_settings_service.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/session_actions.dart';
 import '../../widgets/equalizer_sheet.dart';
+import '../../widgets/theme_editor.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -67,72 +68,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 16),
           _Section(
             title: 'THEME',
-            prompt: 'theme --preset ${theme.preset.name}',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Complete dark palette', style: AppTypography.caption()),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final preset in ThemePreset.values)
-                      _PresetTile(
-                        label: preset.label,
-                        color: preset.palette.accent,
-                        selected: theme.preset == preset,
-                        onTap: () => ref
-                            .read(themeControllerProvider.notifier)
-                            .setPreset(preset),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text('Accent color', style: AppTypography.caption()),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final c in AppColors.accentChoices)
-                      _AccentSwatch(
-                        color: c,
-                        selected: c.toARGB32() == accent.toARGB32(),
-                        onTap: () => ref
-                            .read(themeControllerProvider.notifier)
-                            .setAccent(c),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: colors.border, width: 2),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text('active accent · ${theme.preset.label}',
-                          style: AppTypography.caption(color: accent)),
-                    ),
-                    PixelButton.label(
-                      label: 'RESET',
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      onTap: () =>
-                          ref.read(themeControllerProvider.notifier).reset(),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            prompt:
+                'theme --preset ${theme.preset.name} --${theme.background.name}',
+            child: const ThemeEditor(),
           ),
           const SizedBox(height: 12),
           _Section(
@@ -737,103 +675,6 @@ class _AutoDownloadTile extends StatelessWidget {
             size: 20,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PresetTile extends StatelessWidget {
-  const _PresetTile({
-    required this.label,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? colors.cardElevated : colors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? color : colors.border,
-            width: selected ? 3 : 2,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: AppTypography.caption(
-                color: selected ? colors.textPrimary : colors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AccentSwatch extends StatelessWidget {
-  const _AccentSwatch(
-      {required this.color, required this.selected, required this.onTap});
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOutBack,
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? colors.textPrimary : colors.border,
-            width: selected ? 3 : 2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: colors.hardShadow,
-              offset: selected ? Offset.zero : const Offset(4, 4),
-              blurRadius: 0,
-            ),
-          ],
-        ),
-        transform: selected
-            ? Matrix4.translationValues(4.0, 4.0, 0.0)
-            : Matrix4.identity(),
-        child: selected
-            ? Icon(PhosphorIconsBold.check, color: colors.card, size: 20)
-            : null,
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/theme_config.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/backend_music_repository.dart';
 import '../../data/repositories/mock_music_repository.dart';
@@ -74,6 +75,55 @@ final downloadsProvider = FutureProvider<List<DownloadedTrack>>((ref) async {
 final musicRepositoryProvider = Provider<MusicRepository>((ref) {
   final session = ref.watch(backendSessionProvider);
   return session?.repository ?? const MockMusicRepository();
+});
+
+// --------------------------------------------------------------- social
+
+/// Null in demo mode: the Social tab shows a "connect to a server" prompt.
+final socialApiProvider = Provider<ServerApi?>((ref) {
+  return ref.watch(backendSessionProvider)?.api;
+});
+
+/// The signed-in user's editable profile. `me` is also included in
+/// [socialPeopleProvider] but this one refreshes independently after edits.
+final socialProfileProvider = FutureProvider<SocialProfile?>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return null;
+  return api.socialProfile();
+});
+
+/// Everyone on this server plus the current user, with friend request state.
+final socialPeopleProvider = FutureProvider<SocialPeople?>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return null;
+  return api.socialPeople();
+});
+
+final friendsProvider = FutureProvider<List<SocialProfile>>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const [];
+  return api.friends();
+});
+
+/// Channels + DMs, newest activity first. Polled by the Social tab.
+final roomsProvider = FutureProvider<List<ChatRoom>>((ref) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const [];
+  return api.rooms();
+});
+
+final messagesProvider =
+    FutureProvider.family<List<ChatMessage>, int>((ref, roomId) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const [];
+  return api.messages(roomId);
+});
+
+final roomMembersProvider =
+    FutureProvider.family<List<SocialProfile>, int>((ref, roomId) async {
+  final api = ref.watch(socialApiProvider);
+  if (api == null) return const [];
+  return api.roomMembers(roomId);
 });
 
 /// Reads the phone's own downloaded music. A backend session is NOT required
@@ -383,61 +433,149 @@ final randomTracksProvider =
   return ref.watch(musicRepositoryProvider).randomTracks(limit: limit);
 });
 
-/// Persisted appearance state: one complete palette plus an accent on top.
-class ThemeState {
-  const ThemeState({required this.preset, required this.accent});
-
-  final ThemePreset preset;
-  final Color accent;
-}
-
-/// Owns theme changes and writes them through to SharedPreferences so the
-/// choice survives a restart. [main] seeds it with the saved values.
-class ThemeController extends Notifier<ThemeState> {
+/// Owns every appearance choice and writes it through to SharedPreferences.
+/// The whole app rebuilds when this state changes — no restart, no relogin.
+class ThemeController extends Notifier<ThemeConfig> {
   ThemeController([this._initial]);
 
   static const presetKey = 'musiclab.theme.preset';
   static const accentKey = 'musiclab.theme.accent';
+  static const backgroundKey = 'musiclab.theme.background';
+  static const radiusKey = 'musiclab.theme.radius';
+  static const outlineKey = 'musiclab.theme.outline';
+  static const depthKey = 'musiclab.theme.depth';
+  static const spacingKey = 'musiclab.theme.spacing';
+  static const textScaleKey = 'musiclab.theme.textScale';
+  static const fontKey = 'musiclab.theme.font';
 
-  final ThemeState? _initial;
+  static String colorKey(ThemeColorKey key) =>
+      'musiclab.theme.color.${key.name}';
+
+  final ThemeConfig? _initial;
 
   @override
-  ThemeState build() =>
-      _initial ??
-      ThemeState(preset: ThemePreset.tokyo, accent: AppColors.dark.cyan);
+  ThemeConfig build() => _initial ?? ThemeConfig.defaults;
 
-  Future<void> setPreset(ThemePreset preset) async {
-    state = ThemeState(preset: preset, accent: preset.palette.accent);
-    await _persist();
+  /// Restore every setting before the first frame so there is no flash and
+  /// no need for a provider override that only knows two of the fields.
+  static Future<ThemeConfig> restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final preset = ThemePreset.values.firstWhere(
+        (p) => p.name == prefs.getString(presetKey),
+        orElse: () => ThemePreset.tokyo,
+      );
+      final background = BackgroundStyle.values.firstWhere(
+        (v) => v.name == prefs.getString(backgroundKey),
+        orElse: () => BackgroundStyle.grid,
+      );
+      final font = FontChoice.values.firstWhere(
+        (v) => v.name == prefs.getString(fontKey),
+        orElse: () => FontChoice.pixel,
+      );
+      final savedAccent = prefs.getInt(accentKey);
+      final overrides = <ThemeColorKey, Color>{};
+      for (final key in ThemeColorKey.values) {
+        final value = prefs.getInt(colorKey(key));
+        if (value != null) overrides[key] = Color(value);
+      }
+      final defaults = ThemeConfig.defaults;
+      return ThemeConfig(
+        preset: preset,
+        accent:
+            savedAccent == null ? preset.palette.accent : Color(savedAccent),
+        background: background,
+        radius: prefs.getDouble(radiusKey) ?? defaults.radius,
+        outline: prefs.getDouble(outlineKey) ?? defaults.outline,
+        depth: prefs.getDouble(depthKey) ?? defaults.depth,
+        spacing: prefs.getDouble(spacingKey) ?? defaults.spacing,
+        textScale: prefs.getDouble(textScaleKey) ?? defaults.textScale,
+        font: font,
+        overrides: overrides,
+      );
+    } catch (_) {
+      return ThemeConfig.defaults;
+    }
   }
 
-  Future<void> setAccent(Color accent) async {
-    state = ThemeState(preset: state.preset, accent: accent);
+  Future<void> setPreset(ThemePreset preset) =>
+      _update(state.copyWith(preset: preset, accent: preset.palette.accent));
+
+  Future<void> setAccent(Color accent) =>
+      _update(state.copyWith(accent: accent));
+
+  Future<void> setBackground(BackgroundStyle value) =>
+      _update(state.copyWith(background: value));
+
+  Future<void> setFont(FontChoice value) =>
+      _update(state.copyWith(font: value));
+
+  Future<void> setRadius(double value) =>
+      _update(state.copyWith(radius: value));
+
+  Future<void> setOutline(double value) =>
+      _update(state.copyWith(outline: value));
+
+  Future<void> setDepth(double value) => _update(state.copyWith(depth: value));
+
+  Future<void> setSpacing(double value) =>
+      _update(state.copyWith(spacing: value));
+
+  Future<void> setTextScale(double value) =>
+      _update(state.copyWith(textScale: value));
+
+  Future<void> setColor(ThemeColorKey key, Color value) =>
+      _update(state.withOverride(key, value));
+
+  Future<void> clearColor(ThemeColorKey key) =>
+      _update(state.withoutOverride(key));
+
+  Future<void> clearCustomColors() =>
+      _update(state.copyWith(overrides: const <ThemeColorKey, Color>{}));
+
+  Future<void> reset() => _update(ThemeConfig.defaults);
+
+  Future<void> _update(ThemeConfig next) async {
+    state = next;
     await _persist();
   }
-
-  Future<void> reset() => setPreset(ThemePreset.tokyo);
 
   Future<void> _persist() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(presetKey, state.preset.name);
       await prefs.setInt(accentKey, state.accent.toARGB32());
+      await prefs.setString(backgroundKey, state.background.name);
+      await prefs.setString(fontKey, state.font.name);
+      await prefs.setDouble(radiusKey, state.radius);
+      await prefs.setDouble(outlineKey, state.outline);
+      await prefs.setDouble(depthKey, state.depth);
+      await prefs.setDouble(spacingKey, state.spacing);
+      await prefs.setDouble(textScaleKey, state.textScale);
+      for (final key in ThemeColorKey.values) {
+        final prefKey = colorKey(key);
+        final value = state.overrides[key];
+        if (value == null) {
+          await prefs.remove(prefKey);
+        } else {
+          await prefs.setInt(prefKey, value.toARGB32());
+        }
+      }
     } catch (_) {
-      //Appearance still applies live when preferences are unavailable.
+      // Appearance still applies live when preferences are unavailable.
     }
   }
 }
 
 final themeControllerProvider =
-    NotifierProvider<ThemeController, ThemeState>(() => ThemeController());
+    NotifierProvider<ThemeController, ThemeConfig>(() => ThemeController());
 
 /// Convenience for widgets that only care about the active accent.
 final accentColorProvider = Provider<Color>((ref) {
   return ref.watch(themeControllerProvider).accent;
 });
 
-/// Shell tab index (Home/Search/Library/Settings in full app; Home-focused now).
+/// Shell tab index: 0 Home, 1 Search, 2 Library, 3 Social, 4 Settings.
 final shellTabProvider = StateProvider<int>((ref) => 0);
 
 /// Search screen query (terminal input).

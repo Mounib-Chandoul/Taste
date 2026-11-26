@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_style.dart';
+import '../theme/theme_config.dart';
 
-/// Dark canvas with a hand-drawn, slightly wobbly grid overlay.
+/// Canvas behind the bento grid. The user can switch between the hand-drawn
+/// grid, a dot matrix, and a completely flat background from Settings.
 ///
-/// The subtle jitter on each line segment gives the sketched "rice desktop"
-/// feel. Wrapped in a [RepaintBoundary] when used as a large backdrop to
-/// keep painters 60fps-friendly.
+/// The subtle jitter on each grid segment gives the sketched "rice desktop"
+/// feel. Wrapped in a [RepaintBoundary] when used as a large backdrop to keep
+/// painters 60fps-friendly.
 class GridBackground extends StatelessWidget {
   const GridBackground({
     super.key,
@@ -30,13 +33,15 @@ class GridBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = context.style;
     return RepaintBoundary(
       child: CustomPaint(
         painter: _GridPainter(
           background: colors.background,
           lineColor: colors.gridLine,
-          cellSize: cellSize,
-          strokeWidth: strokeWidth,
+          pattern: style.background,
+          cellSize: cellSize * style.spacing,
+          strokeWidth: style.outline(strokeWidth),
           jitter: jitter,
           seed: seed,
         ),
@@ -50,6 +55,7 @@ class _GridPainter extends CustomPainter {
   _GridPainter({
     required this.background,
     required this.lineColor,
+    required this.pattern,
     required this.cellSize,
     required this.strokeWidth,
     required this.jitter,
@@ -58,6 +64,7 @@ class _GridPainter extends CustomPainter {
 
   final Color background;
   final Color lineColor;
+  final BackgroundStyle pattern;
   final double cellSize;
   final double strokeWidth;
   final double jitter;
@@ -66,6 +73,19 @@ class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
+    if (pattern == BackgroundStyle.flat) return;
+
+    if (pattern == BackgroundStyle.dots) {
+      final paint = Paint()
+        ..color = lineColor.withValues(alpha: 0.9)
+        ..style = PaintingStyle.fill;
+      for (double x = 0; x <= size.width + 0.5; x += cellSize) {
+        for (double y = 0; y <= size.height + 0.5; y += cellSize) {
+          canvas.drawCircle(Offset(x, y), strokeWidth, paint);
+        }
+      }
+      return;
+    }
 
     final paint = Paint()
       ..color = lineColor.withValues(alpha: 0.55)
@@ -134,6 +154,7 @@ class _GridPainter extends CustomPainter {
   bool shouldRepaint(covariant _GridPainter old) {
     return old.background != background ||
         old.lineColor != lineColor ||
+        old.pattern != pattern ||
         old.cellSize != cellSize ||
         old.strokeWidth != strokeWidth ||
         old.jitter != jitter ||

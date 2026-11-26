@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'data/models/models.dart';
+
 /// Public account information returned by /api/login, /api/me and /api/users.
 class ServerAccount {
   const ServerAccount({
@@ -421,6 +423,175 @@ class ServerApi {
         .timeout(_timeout);
     _guard(resp);
   }
+
+  // ---------------------------------------------------------------- social
+
+  /// All social routes return 200 with a JSON object, so one helper covers
+  /// them. Media-only tokens are rejected by the server on these routes.
+  Future<Map<String, dynamic>> _json(
+    String method,
+    String path, {
+    Object? body,
+  }) async {
+    late http.Response resp;
+    switch (method) {
+      case 'GET':
+        resp =
+            await _client.get(_uri(path), headers: headers).timeout(_timeout);
+        break;
+      case 'POST':
+        resp = await _client
+            .post(
+              _uri(path),
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body ?? const <String, dynamic>{}),
+            )
+            .timeout(_timeout);
+        break;
+      case 'PATCH':
+        resp = await _client
+            .patch(
+              _uri(path),
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body ?? const <String, dynamic>{}),
+            )
+            .timeout(_timeout);
+        break;
+      case 'DELETE':
+        resp = await _client
+            .delete(_uri(path), headers: headers)
+            .timeout(_timeout);
+        break;
+      default:
+        throw ArgumentError('Unsupported method: $method');
+    }
+    _guard(resp);
+    return _decode(resp);
+  }
+
+  // -- profile
+
+  Future<SocialProfile> socialProfile() async =>
+      SocialProfile.fromJson(await _json('GET', '/api/social/profile'));
+
+  Future<SocialProfile> updateSocialProfile(Map<String, dynamic> patch) async =>
+      SocialProfile.fromJson(
+          await _json('PATCH', '/api/social/profile', body: patch));
+
+  Future<SocialProfile> uploadAvatar(String base64Data) async =>
+      SocialProfile.fromJson(await _json(
+        'POST',
+        '/api/social/profile/avatar',
+        body: {'data': base64Data},
+      ));
+
+  /// Avatar images are rendered by `Image.network`, which cannot send our
+  /// Authorization header — the scoped media token goes in the query string.
+  Uri avatarUri(int userId) {
+    final uri = Uri.parse('$base/api/social/avatar/$userId');
+    final t = mediaToken ?? token;
+    if (t == null || t.isEmpty) return uri;
+    return uri.replace(queryParameters: {'token': t});
+  }
+
+  Future<void> setPresence(String presence) async {
+    await _json('POST', '/api/social/presence', body: {'presence': presence});
+  }
+
+  // -- friends
+
+  Future<SocialPeople> socialPeople() async =>
+      SocialPeople.fromJson(await _json('GET', '/api/social/people'));
+
+  Future<List<SocialProfile>> friends() async {
+    final data = await _json('GET', '/api/social/friends');
+    return (data['friends'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => SocialProfile.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  Future<String> friendRequest(int userId) async {
+    final data = await _json('POST', '/api/social/friends/$userId/request');
+    return (data['state'] as String?) ?? 'none';
+  }
+
+  Future<void> friendAccept(int userId) =>
+      _json('POST', '/api/social/friends/$userId/accept');
+
+  Future<void> friendRemove(int userId) =>
+      _json('DELETE', '/api/social/friends/$userId');
+
+  // -- rooms & messages
+
+  Future<ChatRoom> openDm(int userId) =>
+      _json('POST', '/api/social/dm/$userId').then(ChatRoom.fromJson);
+
+  Future<List<ChatRoom>> rooms() async {
+    final data = await _json('GET', '/api/social/rooms');
+    return (data['rooms'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => ChatRoom.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  Future<ChatRoom> createRoom(String name, String topic) async =>
+      ChatRoom.fromJson(await _json('POST', '/api/social/rooms',
+          body: {'name': name, 'topic': topic}));
+
+  Future<ChatRoom> joinRoom(int roomId) async =>
+      ChatRoom.fromJson(await _json('POST', '/api/social/rooms/$roomId/join'));
+
+  Future<List<SocialProfile>> roomMembers(int roomId) async {
+    final data = await _json('GET', '/api/social/rooms/$roomId/members');
+    return (data['members'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => SocialProfile.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  Future<void> markRead(int roomId) =>
+      _json('POST', '/api/social/rooms/$roomId/read');
+
+  Future<List<ChatMessage>> messages(int roomId, {int? before}) async {
+    final path = before == null
+        ? '/api/social/rooms/$roomId/messages'
+        : '/api/social/rooms/$roomId/messages?before=$before';
+    final data = await _json('GET', path);
+    return (data['messages'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((e) => ChatMessage.fromJson(e.cast<String, dynamic>()))
+        .toList(growable: false);
+  }
+
+  Future<ChatMessage> sendMessage(
+    int roomId,
+    String body, {
+    int? trackId,
+  }) async {
+    final payload = <String, dynamic>{
+      'body': body,
+      'kind': trackId == null ? 'text' : 'track',
+      if (trackId != null) 'track_id': trackId,
+    };
+    return ChatMessage.fromJson(await _json(
+      'POST',
+      '/api/social/rooms/$roomId/messages',
+      body: payload,
+    ));
+  }
+
+  Future<bool> react(int messageId, String emoji) async {
+    final data = await _json(
+      'POST',
+      '/api/social/messages/$messageId/react',
+      body: {'emoji': emoji},
+    );
+    return data['added'] as bool? ?? false;
+  }
+
+  Future<void> deleteMessage(int messageId) =>
+      _json('DELETE', '/api/social/messages/$messageId');
 
   // ---------------------------------------------------------------- urls
 

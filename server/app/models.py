@@ -137,3 +137,112 @@ class TokenDenylist(Base):
 
     token_hash = Column(String, primary_key=True)
     created_at = Column(Float, nullable=False, default=time.time)
+
+
+# ---------------------------------------------------------------- social
+
+
+class SocialProfile(Base):
+    """Public-facing identity for an account. One row per user.
+
+    Kept separate from `users` so adding profile fields never needs a
+    migration of the auth table (create_all simply adds this new table).
+    """
+
+    __tablename__ = "social_profiles"
+
+    user_id = Column(Integer, primary_key=True)
+    display_name = Column(String, nullable=False, default="")
+    bio = Column(String, nullable=False, default="")
+    status_text = Column(String, nullable=False, default="")
+    status_emoji = Column(String, nullable=False, default="")
+    status_until = Column(Float, nullable=False, default=0.0)  # 0 = no expiry
+    accent = Column(String, nullable=False, default="#7DCFFF")
+    banner = Column(String, nullable=False, default="#23263D")
+    avatar = Column(String, nullable=False, default="")  # base64 image data
+    presence = Column(String, nullable=False, default="online")
+    friends_only = Column(Integer, nullable=False, default=0)
+    last_seen = Column(Float, nullable=False, default=time.time)
+    updated_at = Column(Float, nullable=False, default=time.time)
+
+
+class Friendship(Base):
+    """A one-way friend request, promoted to `accepted` by the addressee."""
+
+    __tablename__ = "friendships"
+    __table_args__ = (
+        UniqueConstraint("requester_id", "addressee_id", name="uq_friend_pair"),
+        Index("ix_friendships_addressee", "addressee_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    requester_id = Column(Integer, nullable=False)
+    addressee_id = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="pending")
+    created_at = Column(Float, nullable=False, default=time.time)
+
+
+class ChatRoom(Base):
+    """A group channel or a direct-message conversation (`is_dm=1`)."""
+
+    __tablename__ = "chat_rooms"
+    __table_args__ = (Index("ix_chat_rooms_dm_key", "dm_key", unique=True),)
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False, default="")
+    topic = Column(String, nullable=False, default="")
+    created_by = Column(Integer, nullable=False)
+    is_dm = Column(Integer, nullable=False, default=0)
+    dm_key = Column(String, nullable=True)
+    created_at = Column(Float, nullable=False, default=time.time)
+
+
+class RoomMember(Base):
+    """Membership of a chat room. DMs have exactly two rows."""
+
+    __tablename__ = "room_members"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_room_member"),
+        Index("ix_room_members_user", "user_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    room_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False)
+    joined_at = Column(Float, nullable=False, default=time.time)
+    last_read = Column(Integer, nullable=False, default=0)
+
+
+class ChatMessage(Base):
+    """A text message or a shared track recommendation."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (Index("ix_chat_messages_room", "room_id", "id"),)
+
+    id = Column(Integer, primary_key=True)
+    room_id = Column(Integer, nullable=False)
+    sender_id = Column(Integer, nullable=False)
+    body = Column(String, nullable=False, default="")
+    kind = Column(String, nullable=False, default="text")  # text | track
+    track_id = Column(Integer, nullable=True)
+    deleted = Column(Integer, nullable=False, default=0)
+    created_at = Column(Float, nullable=False, default=time.time)
+    edited_at = Column(Float, nullable=True)
+
+
+class MessageReaction(Base):
+    """One emoji reaction per user per message per emoji."""
+
+    __tablename__ = "message_reactions"
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id", "user_id", "emoji", name="uq_message_reaction"
+        ),
+        Index("ix_reactions_message", "message_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    message_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False)
+    emoji = Column(String, nullable=False)
+    created_at = Column(Float, nullable=False, default=time.time)

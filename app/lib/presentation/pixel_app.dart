@@ -15,15 +15,15 @@ class PixelApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Music Lab — Pixel',
       debugShowCheckedModeBanner: false,
-      theme:
-          AppTheme.build(palette: theme.preset.palette, accent: theme.accent),
+      theme: AppTheme.build(theme),
       routerConfig: router,
-      // Phones often apply a large system font scale. The dense pixel layout
-      // uses fixed-size rows, so cap the scale to keep it aligned on both a
-      // phone and a wide monitor.
+      // The user's text-size setting multiplies the system scale. Applying it
+      // through MediaQuery scales every Text in the app, including the many
+      // fixed-size pixel labels, without touching a single screen.
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        final factor = (mq.textScaler.scale(16) / 16).clamp(1.0, 1.15);
+        final system = mq.textScaler.scale(16) / 16;
+        final factor = (system * theme.textScale).clamp(0.75, 1.6);
         return MediaQuery(
           data: mq.copyWith(textScaler: TextScaler.linear(factor)),
           child: child ?? const SizedBox.shrink(),

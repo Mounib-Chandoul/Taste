@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'theme_config.dart';
 
 /// Typography for the Rice/Tokyo Night Pixel design system.
 ///
@@ -15,6 +16,23 @@ class AppTypography {
   static const String pixelFamily = 'Silkscreen';
   static const String monoFamily = 'JetBrainsMono';
 
+  // Static helpers are used in ~200 places, often without a BuildContext.
+  // The active palette/font are installed once per theme build so all of them
+  // follow the user's custom colors instead of the hard-coded Tokyo Night ones.
+  static AppColors _palette = AppColors.dark;
+  static FontChoice _font = FontChoice.pixel;
+
+  static void configure(AppColors palette, FontChoice font) {
+    _palette = palette;
+    _font = font;
+  }
+
+  static String get _headingFamily =>
+      _font == FontChoice.mono ? monoFamily : pixelFamily;
+
+  static String get _bodyFamily =>
+      _font == FontChoice.pixelAll ? pixelFamily : monoFamily;
+
   static TextStyle pixel({
     double size = 12,
     Color? color,
@@ -22,9 +40,9 @@ class AppTypography {
     FontWeight weight = FontWeight.w400,
   }) {
     return TextStyle(
-      fontFamily: pixelFamily,
+      fontFamily: _headingFamily,
       fontSize: size,
-      color: color ?? AppColors.dark.textPrimary,
+      color: color ?? _palette.textPrimary,
       height: height,
       fontWeight: weight,
     );
@@ -39,9 +57,9 @@ class AppTypography {
     double? letterSpacing,
   }) {
     return TextStyle(
-      fontFamily: monoFamily,
+      fontFamily: _bodyFamily,
       fontSize: size,
-      color: color ?? AppColors.dark.textSecondary,
+      color: color ?? _palette.textSecondary,
       height: height,
       fontWeight: weight,
       fontStyle: fontStyle,
@@ -63,16 +81,16 @@ class AppTypography {
 
   /// Primary body/metadata.
   static TextStyle body({Color? color}) =>
-      mono(size: 13, color: color ?? AppColors.dark.textPrimary, height: 1.4);
+      mono(size: 13, color: color ?? _palette.textPrimary, height: 1.4);
 
   /// Secondary/meta/timestamps.
   static TextStyle caption({Color? color}) =>
-      mono(size: 11, color: color ?? AppColors.dark.textSecondary, height: 1.35);
+      mono(size: 11, color: color ?? _palette.textSecondary, height: 1.35);
 
   /// Terminal prompt decorative header, e.g. `user@aesthetic ~ $ now_playing`.
   static TextStyle prompt({Color? color}) => mono(
         size: 11,
-        color: color ?? AppColors.dark.green,
+        color: color ?? _palette.green,
         height: 1.3,
         letterSpacing: 0.2,
       );

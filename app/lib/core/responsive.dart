@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'theme/app_style.dart';
+
 /// Shared breakpoints so every screen agrees on what counts as a phone,
 /// tablet or desktop. Keeping these in one place prevents the "offset" look
 /// caused by different widgets switching layouts at different widths.
@@ -33,14 +35,19 @@ bool isShortLandscape(BuildContext context) {
 /// Horizontal padding for full-page scroll views.
 double pagePadding(BuildContext context) {
   final w = screenWidth(context);
-  if (w < 360) return 10;
-  if (w < Breakpoints.phone) return 14;
-  if (w < Breakpoints.tablet) return 18;
-  return 24;
+  final base = w < 360
+      ? 10.0
+      : w < Breakpoints.phone
+          ? 14.0
+          : w < Breakpoints.tablet
+              ? 18.0
+              : 24.0;
+  return base * context.style.spacing;
 }
 
 /// Inner padding for cards on small screens.
-double cardPadding(BuildContext context) => isPhone(context) ? 12.0 : 14.0;
+double cardPadding(BuildContext context) =>
+    (isPhone(context) ? 12.0 : 14.0) * context.style.spacing;
 
 /// Shrinks a fixed design size proportionally on narrow phones, but never
 /// below [minFactor] of the original. Use for button rows and artwork that

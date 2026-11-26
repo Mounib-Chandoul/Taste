@@ -3,7 +3,9 @@ library;
 
 export 'theme/app_colors.dart';
 export 'theme/app_theme.dart';
+export 'theme/app_style.dart';
 export 'theme/app_typography.dart';
+export 'theme/theme_config.dart';
 export 'responsive.dart';
 export 'widgets/grid_background.dart';
 export 'widgets/pixel_button.dart';

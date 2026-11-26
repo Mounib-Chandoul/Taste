@@ -31,6 +31,7 @@ from .portal import router as portal_router
 from .scanner import ensure_cover_path, is_scanning, scan_library
 from .security import SecurityMiddleware
 from .search import fts_available, search_ids
+from .social import router as social_router
 from .users import (
     active_admin_count,
     find_user,
@@ -71,6 +72,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Music Lab", version="0.2.0", lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.include_router(portal_router)
+app.include_router(social_router)
 
 
 # ------------------------------------------------------------------ helpers

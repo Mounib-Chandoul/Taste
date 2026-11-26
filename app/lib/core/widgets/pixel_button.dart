@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_style.dart';
 import '../theme/app_typography.dart';
 
 /// Small bordered square/capsule button with hard shadow and press animation.
@@ -122,10 +123,13 @@ class _PixelButtonState extends State<PixelButton> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = context.style;
     final bg = widget.color ?? colors.cardElevated;
     final border = widget.borderColor ?? colors.border;
     final shadow = widget.shadowColor ?? colors.hardShadow;
-    final full = widget.shadowOffset;
+    final radius = style.radius(widget.radius);
+    final borderWidth = style.outline(widget.borderWidth);
+    final full = style.shadow(widget.shadowOffset);
     final currentOffset = _isPressed ? Offset.zero : full;
 
     Widget content = AnimatedContainer(
@@ -138,12 +142,12 @@ class _PixelButtonState extends State<PixelButton> {
       ),
       width: widget.size ?? widget.width,
       height: widget.size ?? widget.height,
-      padding: widget.padding ??
-          (widget.size != null ? EdgeInsets.zero : const EdgeInsets.all(8)),
+      padding: style.insets(widget.padding ??
+          (widget.size != null ? EdgeInsets.zero : const EdgeInsets.all(8))),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(widget.radius),
-        border: Border.all(color: border, width: widget.borderWidth),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: border, width: borderWidth),
         boxShadow: [
           BoxShadow(
             color: shadow,

@@ -9,6 +9,9 @@ import 'screens/auth/login_screen.dart';
 import 'screens/detail/collection_detail_screen.dart';
 import 'screens/now_playing/now_playing_screen.dart';
 import 'screens/settings/users_screen.dart';
+import 'screens/social/chat_room_screen.dart';
+import 'screens/social/profile_editor_screen.dart';
+import 'screens/social/profile_view_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'shell/app_shell.dart';
 
@@ -34,6 +37,21 @@ GoRouter createAppRouter() {
       GoRoute(
         path: '/users',
         builder: (context, state) => const UsersScreen(),
+      ),
+      GoRoute(
+        path: '/profile/edit',
+        builder: (context, state) => const ProfileEditorScreen(),
+      ),
+      GoRoute(
+        path: '/profile/:id',
+        builder: (context, state) => ProfileViewScreen(
+            userId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0),
+      ),
+      GoRoute(
+        path: '/chat/:roomId',
+        builder: (context, state) => ChatRoomScreen(
+          roomId: int.tryParse(state.pathParameters['roomId'] ?? '') ?? 0,
+        ),
       ),
       GoRoute(
         path: '/now-playing',
